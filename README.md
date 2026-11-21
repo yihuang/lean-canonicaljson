@@ -2,12 +2,26 @@
 
 A small, fully verified **strict JSON** implementation in Lean 4.
 
-The parser accepts exactly the canonical language produced by the printer, and
-the two directions are proven inverse on well-formed values:
+The parser accepts *exactly* the canonical language produced by the printer,
+and the two directions are proven inverse on well-formed values.
+
+Completeness (printer → parser), `LeanJson/Completeness.lean`,
+`LeanJson/Bounds.lean`, `LeanJson/Roundtrip.lean`:
 
 * `parse_render (j) (hj : j.WF) : parse j.render = some j`
 * `render_injective` : `render` is injective on well-formed values
-* `parse_render_bijection` packages both facts
+
+Soundness (parser → printer), `LeanJson/Soundness.lean`:
+
+* `parse_sound : parse s = some j → j.WF ∧ s = j.render`
+* `parseChars_sound : parseChars cs = some j → j.WF ∧ cs = j.chars`
+* `parse_render_iff : parse s = some j ↔ j.WF ∧ j.render = s`
+* `parse_some_iff : (∃ j, parse s = some j) ↔ ∃ j, j.WF ∧ j.render = s`
+* `parseChars_iff : parseChars cs = some j ↔ j.WF ∧ cs = j.chars`
+
+Together these give the promised bijection
+(`parse_render_bijection_strong`): `parse` is a bijection between canonical
+texts and well-formed values, with inverse `render`.
 
 ## Canonical syntax
 

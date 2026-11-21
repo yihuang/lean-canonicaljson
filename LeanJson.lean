@@ -4,3 +4,4 @@ import LeanJson.Proofs
 import LeanJson.Completeness
 import LeanJson.Bounds
 import LeanJson.Roundtrip
+import LeanJson.Soundness
