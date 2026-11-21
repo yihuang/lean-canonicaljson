@@ -1,0 +1,7 @@
+name = "lean-json"
+version = "0.1.0"
+defaultTargets = ["LeanJson"]
+
+[[lean_lib]]
+name = "LeanJson"
+globs = ["LeanJson", "LeanJson.*"]
