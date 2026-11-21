@@ -1,7 +1,5 @@
 import LeanJson.Proofs
 
-set_option linter.unusedSimpArgs false
-
 namespace LeanJson
 
 def P1 (j : Json) : Prop :=
@@ -44,7 +42,7 @@ theorem parseValue_complete : ∀ j : Json, P1 j :=
       | zero => simp [Json.fuel] at hfuel
       | succ f =>
           simp only [Json.chars, encodeString, List.cons_append, List.append_assoc,
-            List.singleton_append, List.nil_append]
+            List.nil_append]
           rw [Nat.add_one]
           rw [parseValue.eq_8 f (escapeChars s.toList ++ '"' :: rest)]
           have hs : parseString ('"' :: (escapeChars s.toList ++ '"' :: rest)) = some (s, rest) := by
@@ -62,7 +60,7 @@ theorem parseValue_complete : ∀ j : Json, P1 j :=
           have he := ih hwfx f rest hf hctx
           simp only [Json.chars, List.singleton_append, List.append_assoc]
           rw [Nat.add_one]
-          simp only [List.append_assoc, List.cons_append]
+          simp only [List.cons_append]
           rw [parseValue.eq_6 f (elemsChars xs ++ ']' :: rest)]
           rw [he])
     (by
@@ -77,7 +75,7 @@ theorem parseValue_complete : ∀ j : Json, P1 j :=
           have he := ih hwf f rest hf hctx
           simp only [Json.chars, List.singleton_append, List.append_assoc]
           rw [Nat.add_one]
-          simp only [List.append_assoc, List.cons_append]
+          simp only [List.cons_append]
           rw [parseValue.eq_7 f (membersChars kvs ++ '}' :: rest)]
           rw [he]
           simp [checkObj, hwf.1])
@@ -164,7 +162,7 @@ theorem parseValue_complete : ∀ j : Json, P1 j :=
               rw [parseMembers.eq_3 (KV.chars (.mk k v) ++ '}' :: rest) f
                 (fun r hr => membersChars_cons_ne_brace (.mk k v) [] rest r (by
                   simpa [membersChars.eq_2] using hr))]
-              simp only [KV.chars, List.cons_append]
+              simp only [KV.chars]
               have hstr : parseString (encodeString k ++ ':' :: v.chars ++ '}' :: rest) =
                   some (k, ':' :: (v.chars ++ '}' :: rest)) := by
                 simpa [encodeString, List.cons_append, List.singleton_append, List.append_assoc,
@@ -184,7 +182,7 @@ theorem parseValue_complete : ∀ j : Json, P1 j :=
                 (KV.chars (.mk k v) ++ ',' :: (membersChars (m :: ms) ++ '}' :: rest)) f
                 (fun r hr => membersChars_cons_ne_brace (.mk k v) (m :: ms) rest r (by
                   simpa [membersChars.eq_3] using hr))]
-              simp only [KV.chars, List.cons_append]
+              simp only [KV.chars]
               have hstr : parseString (encodeString k ++ ':' :: v.chars ++ ',' ::
                   (membersChars (m :: ms) ++ '}' :: rest)) =
                   some (k, ':' :: (v.chars ++ ',' :: (membersChars (m :: ms) ++ '}' :: rest))) := by

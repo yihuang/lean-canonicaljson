@@ -208,10 +208,10 @@ def parseWithFuel (fuel : Nat) (cs : List Char) : Option Json :=
 /-- Parse a canonical JSON document.  The fuel is a safe linear bound on the
 input size. -/
 def parse (s : String) : Option Json :=
-  parseWithFuel (1000 * s.toList.length + 10000000) s.toList
+  parseWithFuel (parseFuel s.toList.length) s.toList
 
 /-- Parse a canonical JSON document from a list of characters. -/
 def parseChars (cs : List Char) : Option Json :=
-  parseWithFuel (1000 * cs.length + 10000000) cs
+  parseWithFuel (parseFuel cs.length) cs
 
 end LeanJson

@@ -1,7 +1,5 @@
 import LeanJson.Parser
 
-set_option linter.unusedSimpArgs false
-
 namespace LeanJson
 
 /-! ## Boundary predicates -/
@@ -110,20 +108,21 @@ theorem parseNatLit_chars (n : NatLit) (rest : List Char) (h : DigitStop rest) :
   | nonzero first ds =>
       have hfv : first.val < 9 := first.isLt
       have hne : (⟨⟨first.val + 1, by omega⟩⟩ : Digit).val.val ≠ 0 := by
-        simp only [Fin.val_mk]
+        have h : (⟨⟨first.val + 1, by omega⟩⟩ : Digit).val.val = first.val + 1 := rfl
         omega
       have hc0 : (Digit.toChar ⟨first.val + 1, by omega⟩) ≠ '0' :=
         Digit.toChar_ne_zero hne
       have hc : 0x31 ≤ (Digit.toChar ⟨first.val + 1, by omega⟩).toNat ∧
           (Digit.toChar ⟨first.val + 1, by omega⟩).toNat ≤ 0x39 :=
         Digit.toChar_digit hne
-      simp only [NatLit.chars, List.cons_append, List.map_cons]
+      simp only [NatLit.chars, List.cons_append]
       rw [parseNatLit.eq_2 _ _ hc0]
       rw [dite_eq_left hc]
       simp only
       rw [parseDigits_chars ds rest h]
       have hnat := Digit.toChar_toNat ⟨first.val + 1, by omega⟩
-      simp only [Fin.val_mk] at hnat
+      have h1 : (⟨⟨first.val + 1, by omega⟩⟩ : Digit).val.val = first.val + 1 := rfl
+      rw [h1] at hnat
       have hfin : (⟨(Digit.toChar ⟨first.val + 1, by omega⟩).toNat - 0x31, by omega⟩ : Fin 9) = first := by
         apply Fin.ext
         simp only
@@ -231,7 +230,6 @@ theorem parseNum_aux (neg : Bool) (intPart : NatLit) (frac : Option Frac)
   | true =>
       simp only [ite_true, List.cons_append, List.nil_append]
       rw [parseNum.eq_1]
-      simp only [List.append_assoc]
       have hd : DigitStop (fracChars frac ++ (expChars exp ++ rest)) :=
         fracExp_digitStop frac exp rest h.digitStop
       rw [parseNatLit_chars intPart (fracChars frac ++ (expChars exp ++ rest)) hd]
@@ -250,7 +248,7 @@ theorem parseNum_aux (neg : Bool) (intPart : NatLit) (frac : Option Frac)
       | some f =>
           have hds : DigitStop (expChars exp ++ rest) :=
             expChars_digitStop exp rest h.digitStop
-          simp only [fracChars, List.append_assoc]
+          simp only [fracChars]
           rw [parseFrac_some f (expChars exp ++ rest) hds]
           cases exp with
           | none =>
@@ -265,7 +263,6 @@ theorem parseNum_aux (neg : Bool) (intPart : NatLit) (frac : Option Frac)
         intro cs heq
         exact NatLit.chars_not_dash intPart (fracChars frac ++ (expChars exp ++ rest)) cs heq
       rw [parseNum.eq_2 _ hdash]
-      simp only [List.append_assoc]
       have hd : DigitStop (fracChars frac ++ (expChars exp ++ rest)) :=
         fracExp_digitStop frac exp rest h.digitStop
       rw [parseNatLit_chars intPart (fracChars frac ++ (expChars exp ++ rest)) hd]
@@ -284,7 +281,7 @@ theorem parseNum_aux (neg : Bool) (intPart : NatLit) (frac : Option Frac)
       | some f =>
           have hds : DigitStop (expChars exp ++ rest) :=
             expChars_digitStop exp rest h.digitStop
-          simp only [fracChars, List.append_assoc]
+          simp only [fracChars]
           rw [parseFrac_some f (expChars exp ++ rest) hds]
           cases exp with
           | none =>
@@ -358,7 +355,7 @@ theorem parseValue_num (n : Num) (fuel : Nat) (rest : List Char) (h : NumStop re
               rw [hnum]
           | nonzero first ds =>
               have hne : (⟨⟨first.val + 1, by omega⟩⟩ : Digit).val.val ≠ 0 := by
-                simp only [Fin.val_mk]
+                have h : (⟨⟨first.val + 1, by omega⟩⟩ : Digit).val.val = first.val + 1 := rfl
                 omega
               have hd := Digit.toChar_digit hne
               have hd' : 0x30 ≤ (Digit.toChar ⟨first.val + 1, by omega⟩).toNat ∧

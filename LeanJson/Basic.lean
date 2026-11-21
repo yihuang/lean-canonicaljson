@@ -10,7 +10,8 @@ import Init
 
 namespace LeanJson
 
-/-- For ASCII values, `Char.ofNat` is the identity on code points. -/
+/-- For code points below the UTF-16 surrogate range (`n < 0xD800`), `Char.ofNat`
+is the identity on code points. -/
 theorem Char.toNat_ofNat_of_lt (n : Nat) (h : n < 0xd800) : (Char.ofNat n).toNat = n := by
   unfold Char.ofNat
   rw [dite_eq_left (Or.inl h)]
@@ -280,6 +281,11 @@ instance : Repr KV := ⟨fun m _ => KV.render m⟩
 instance : ToString Num := ⟨Num.render⟩
 
 /-! ## Fuel for the parser -/
+
+/-- Fuel given to the public parser for an input of length `n`.  The bound is
+linear in the input length; see `fuel_bound` for the proof that it is
+sufficient for every rendered value. -/
+def parseFuel (n : Nat) : Nat := 4 * n + 20
 
 mutual
   /-- Fuel sufficient to parse a value. -/

@@ -2,12 +2,10 @@ import LeanJson.Bounds
 
 namespace LeanJson
 
-/-- Fuel used by the public parser is always sufficient for a rendered value. -/
-theorem fuel_le_parseFuel (j : Json) :
-    j.fuel ≤ 1000 * j.chars.length + 10000000 := by
-  have h := fuel_bound j
-  rw [B1] at h
-  omega
+/-- Fuel used by the public parser (`parseFuel`) is always sufficient for a
+rendered value. -/
+theorem fuel_le_parseFuel (j : Json) : j.fuel ≤ parseFuel j.chars.length :=
+  fuel_bound j
 
 /-- If the low-level parser succeeds on a complete document, `parseWithFuel`
 returns its value. -/
@@ -19,8 +17,8 @@ theorem parseWithFuel_of_parseValue {fuel : Nat} {cs : List Char} {j : Json}
 /-- Parsing the canonical character encoding of a well-formed value returns
 that value. -/
 theorem parseChars_chars (j : Json) (hj : j.WF) : parseChars j.chars = some j := by
-  have hfuel : 1000 * j.chars.length + 10000000 ≥ j.fuel := fuel_le_parseFuel j
-  have hpv := (parseValue_complete j) hj (1000 * j.chars.length + 10000000) [] hfuel (by
+  have hfuel : parseFuel j.chars.length ≥ j.fuel := fuel_le_parseFuel j
+  have hpv := (parseValue_complete j) hj (parseFuel j.chars.length) [] hfuel (by
     unfold Ctx; trivial)
   rw [List.append_nil] at hpv
   unfold parseChars
@@ -41,12 +39,9 @@ theorem render_injective {j k : Json} (hj : j.WF) (hk : k.WF) (h : j.render = k.
   rw [h] at h1
   exact Option.some.inj (h1.symm.trans h2)
 
-/-- Round-trip in the other direction: every canonical text is fixed by
-printing the value that parsing it produces. -/
-theorem render_parse_render {j : Json} (hj : j.WF) :
-    (parse j.render).map Json.render = some j.render := by
-  rw [parse_render j hj]
-  rfl
+/- Note: the genuine right-inverse property (`parse s = some j → j.render = s`)
+is `parse_sound` in `LeanJson.Soundness`, for arbitrary inputs, not just
+rendered values. -/
 
 /--
 `parse` and `render` are mutually inverse on well-formed values and their

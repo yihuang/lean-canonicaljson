@@ -5,3 +5,4 @@ import LeanJson.Completeness
 import LeanJson.Bounds
 import LeanJson.Roundtrip
 import LeanJson.Soundness
+import LeanJson.Decidable
