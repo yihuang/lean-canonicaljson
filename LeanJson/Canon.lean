@@ -90,6 +90,9 @@ def bool (b : Bool) : Canon := ⟨.bool b, by simp [Json.WF]⟩
 
 def num (n : Num) (hn : n.WF) : Canon := ⟨.num n, by simpa [Json.WF] using hn⟩
 
+/-- An integer value (Lean's `Int` is arbitrary precision and has no `-0`). -/
+def int (n : Int) : Canon := ⟨.num (.int n), by simp [Json.WF, Num.WF]⟩
+
 def str (s : JStr) (hs : JStr.WF s) : Canon := ⟨.str s, by simpa [Json.WF] using hs⟩
 
 def arr (xs : List Canon) : Canon :=

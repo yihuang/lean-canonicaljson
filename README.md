@@ -85,7 +85,9 @@ language is, by construction, the set of canonical texts.
 
 Well-formedness (`Json.WF`) means: canonical numbers (`Num.WF`), valid code
 points in strings and keys (`JStr.WF`), and strictly increasing keys at every
-level (`SortedKeys`).  `wfB` is the executable checker, with
+level (`SortedKeys`).  Integers are represented by Lean's `Int`, which is
+arbitrary precision and has no `-0`, so the integer branch of `Num` is
+canonical by construction; `Num.WF` only constrains non-integers.  `wfB` is the executable checker, with
 `wfB_iff : wfB j = true ↔ j.WF` and a `Decidable` instance for `Json.WF`.
 
 The parser fuel is the linear function `parseFuel n = 4 * n + 20`; `fuel_bound`
@@ -123,6 +125,10 @@ wfB : Json → Bool
 -- arbitrary-input canonicaliser
 canonicalize : String → Option String
 canonicalizeString : String → Except String String
+
+-- numbers: integers are Lean `Int`s (arbitrary precision, no `-0`)
+Json.num (.int (-42)) : Json
+Canon.int (-42) : Canon
 
 -- refinement type carrying the canonicality proof
 Canon.parse : String → Option Canon

@@ -89,20 +89,24 @@ def parseDec (neg : Bool) (first : Fin 9) (cs : List Char) : Option (Num × List
       | none => none
   | [] => none
 
+/-- The integer with sign `neg` and canonical magnitude literal `lit`. -/
+def mkInt (neg : Bool) (lit : NatLit) : Num :=
+  .int (if neg then -(Int.ofNat lit.val) else Int.ofNat lit.val)
+
 /-- Parse a canonical number after its sign. -/
 def parseNumSign (neg : Bool) (cs : List Char) : Option (Num × List Char) :=
   match parseNatLit cs with
   | none => none
   | some (.zero, rest) =>
-      if neg then none else some (.int false .zero, rest)
+      if neg then none else some (mkInt false .zero, rest)
   | some (.nonzero first [], rest) =>
       match rest with
       | '.' :: cs' => parseDec neg first cs'
-      | _ => some (.int neg (.nonzero first []), rest)
+      | _ => some (mkInt neg (.nonzero first []), rest)
   | some (.nonzero first (d :: ds), rest) =>
       match rest with
       | '.' :: _ => none
-      | _ => some (.int neg (.nonzero first (d :: ds)), rest)
+      | _ => some (mkInt neg (.nonzero first (d :: ds)), rest)
 
 /-- Parse a canonical number, with an optional leading minus sign. -/
 def parseNum : List Char → Option (Num × List Char)

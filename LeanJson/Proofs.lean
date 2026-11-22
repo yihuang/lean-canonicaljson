@@ -195,44 +195,41 @@ theorem parseExpPart_neg (expMag : NatLit) (tail : List Char) (hctx : Ctx tail) 
   rw [parseNatLit_chars expMag tail hctx']
 
 theorem parseNumSign_zero (tail : List Char) :
-    parseNumSign false (NatLit.zero.chars ++ tail) = some (.int false .zero, tail) := by
-  simp only [NatLit.chars, List.cons_append, List.nil_append]
+    parseNumSign false (NatLit.zero.chars ++ tail) = some (.int 0, tail) := by
+  have h : NatLit.zero.chars ++ tail = '0' :: tail := rfl
   unfold parseNumSign
-  rw [parseNatLit.eq_1]
-  simp
+  rw [h, parseNatLit.eq_1]
+  simp [mkInt, NatLit.val]
 
-theorem parseNumSign_single (neg : Bool) (first : Fin 9) (tail : List Char)
-    (hstop : DigitStop tail) (hnd : NoDot tail) :
-    parseNumSign neg (NatLit.firstChar first :: tail)
-      = some (.int neg (.nonzero first []), tail) := by
-  have hch : (NatLit.nonzero first []).chars ++ tail = NatLit.firstChar first :: tail := rfl
+theorem parseNumSign_int (neg : Bool) (lit : NatLit) (hl : lit ≠ .zero)
+    (tail : List Char) (hctx : Ctx tail) :
+    parseNumSign neg (lit.chars ++ tail) = some (mkInt neg lit, tail) := by
   unfold parseNumSign
-  rw [← hch, parseNatLit_chars (.nonzero first []) tail hstop]
-  simp only
-  cases tail with
-  | nil => rfl
-  | cons c cs =>
-      have hc : c ≠ '.' := by
-        intro heq
-        exact hnd (by rw [heq])
-      cases cs <;> simp [hc]
-
-theorem parseNumSign_multi (neg : Bool) (first : Fin 9) (d : Digit) (ds : List Digit)
-    (tail : List Char) (hstop : DigitStop tail) (hnd : NoDot tail) :
-    parseNumSign neg (NatLit.firstChar first :: d.toChar :: ds.map Digit.toChar ++ tail)
-      = some (.int neg (.nonzero first (d :: ds)), tail) := by
-  have hch : (NatLit.nonzero first (d :: ds)).chars ++ tail =
-      NatLit.firstChar first :: d.toChar :: ds.map Digit.toChar ++ tail := rfl
-  unfold parseNumSign
-  rw [← hch, parseNatLit_chars (.nonzero first (d :: ds)) tail hstop]
-  simp only
-  cases tail with
-  | nil => rfl
-  | cons c cs =>
-      have hc : c ≠ '.' := by
-        intro heq
-        exact hnd (by rw [heq])
-      cases cs <;> simp [hc]
+  rw [parseNatLit_chars lit tail hctx.digitStop]
+  cases lit with
+  | zero => exact absurd rfl hl
+  | nonzero first ds =>
+      cases ds with
+      | nil =>
+          cases tail with
+          | nil => rfl
+          | cons c cs =>
+              have hc : c ≠ '.' := by
+                intro heq
+                apply hctx.noDot
+                show c = '.'
+                exact heq
+              cases cs <;> simp [hc]
+      | cons d ds =>
+          cases tail with
+          | nil => rfl
+          | cons c cs =>
+              have hc : c ≠ '.' := by
+                intro heq
+                apply hctx.noDot
+                show c = '.'
+                exact heq
+              cases cs <;> simp [hc]
 
 theorem parseDec_chars (neg : Bool) (first : Fin 9) (rest : List Digit) (expNeg : Bool)
     (expMag : NatLit) (h : (Num.dec neg first rest expNeg expMag).WF)
@@ -292,44 +289,42 @@ theorem parseNumSign_dec (neg : Bool) (first : Fin 9) (rest : List Digit) (expNe
 theorem parseNum_chars (n : Num) (hn : n.WF) (tail : List Char) (hctx : Ctx tail) :
     parseNum (n.chars ++ tail) = some (n, tail) := by
   cases n with
-  | int neg lit =>
-      cases neg with
-      | true =>
-          have hz : lit ≠ .zero := fun heq => absurd (hn heq) (by simp)
-          cases lit with
-          | zero => exact absurd rfl hz
-          | nonzero first ds =>
-              cases ds with
-              | nil =>
-                  simp only [Num.chars, Num.signChars, ite_true, List.cons_append,
-                    List.nil_append]
-                  rw [parseNum.eq_1]
-                  exact parseNumSign_single true first tail hctx.digitStop hctx.noDot
-              | cons d ds =>
-                  simp only [Num.chars, Num.signChars, ite_true, List.cons_append,
-                    List.nil_append]
-                  rw [parseNum.eq_1]
-                  exact parseNumSign_multi true first d ds tail hctx.digitStop hctx.noDot
-      | false =>
-          cases lit with
-          | zero =>
-              have hdash : ∀ cs, (NatLit.zero.chars) ++ tail = '-' :: cs → False :=
-                NatLit.chars_not_dash .zero tail
-              simp only [Num.chars, Num.signChars, Bool.false_eq_true, ite_false,
-                List.nil_append]
-              rw [parseNum.eq_2 _ hdash]
-              exact parseNumSign_zero tail
-          | nonzero first ds =>
-              have hdash : ∀ cs, (NatLit.nonzero first ds).chars ++ tail = '-' :: cs → False :=
-                NatLit.chars_not_dash (.nonzero first ds) tail
-              simp only [Num.chars, Num.signChars, Bool.false_eq_true, ite_false,
-                List.nil_append]
-              rw [parseNum.eq_2 _ hdash]
-              cases ds with
-              | nil =>
-                  exact parseNumSign_single false first tail hctx.digitStop hctx.noDot
-              | cons d ds =>
-                  exact parseNumSign_multi false first d ds tail hctx.digitStop hctx.noDot
+  | int n =>
+      by_cases hn : n < 0
+      · have hlit : NatLit.ofNat n.natAbs ≠ .zero :=
+          NatLit.ofNat_ne_zero _ (Int.natAbs_ne_zero.2 (by omega))
+        have harg : Num.chars (.int n) ++ tail =
+            '-' :: ((NatLit.ofNat n.natAbs).chars ++ tail) := by
+          simp [Num.chars, Num.intChars, hn]
+        rw [harg, parseNum.eq_1]
+        rw [parseNumSign_int true (NatLit.ofNat n.natAbs) hlit tail hctx]
+        congr 1
+        have h1 : ((n.natAbs : Int)) = -n := by
+          simpa using Int.ofNat_natAbs_of_nonpos (Int.le_of_lt hn)
+        have h2 : -((n.natAbs : Int)) = n := by rw [h1]; simp
+        simp [mkInt, NatLit.ofNat_val, h2]
+      · by_cases h0 : n = 0
+        · subst h0
+          have harg : Num.chars (.int 0) ++ tail = '0' :: tail := by
+            simp [Num.chars, Num.intChars, NatLit.ofNat, NatLit.chars]
+          have hdash : ∀ cs, '0' :: (tail : List Char) = '-' :: cs → False := by
+            intro cs heq
+            injection heq with h1 _
+            exact absurd h1 (by decide)
+          rw [harg, parseNum.eq_2 _ hdash]
+          exact parseNumSign_zero tail
+        · have hlit : NatLit.ofNat n.natAbs ≠ .zero :=
+            NatLit.ofNat_ne_zero _ (Int.natAbs_ne_zero.2 h0)
+          have harg : Num.chars (.int n) ++ tail = (NatLit.ofNat n.natAbs).chars ++ tail := by
+            simp [Num.chars, Num.intChars, hn]
+          have hdash : ∀ cs, (NatLit.ofNat n.natAbs).chars ++ tail = '-' :: cs → False :=
+            NatLit.chars_not_dash _ tail
+          rw [harg, parseNum.eq_2 _ hdash]
+          rw [parseNumSign_int false (NatLit.ofNat n.natAbs) hlit tail hctx]
+          congr 1
+          have h1 : ((n.natAbs : Int)) = n := by
+            simpa using Int.ofNat_natAbs_of_nonneg (Int.not_lt.1 hn)
+          simp [mkInt, NatLit.ofNat_val, h1]
   | dec neg first rest expNeg expMag =>
       cases neg with
       | true =>
@@ -351,7 +346,6 @@ theorem parseNum_chars (n : Num) (hn : n.WF) (tail : List Char) (hctx : Ctx tail
           rw [parseNum.eq_2 _ hdash]
           simpa only [List.append_assoc] using
             parseNumSign_dec false first rest expNeg expMag hn tail hctx
-
 
 /-! ## String parsing -/
 
@@ -478,26 +472,27 @@ theorem Num.chars_cons_ne_bracket (n : Num) (tail : List Char) :
     ∀ rest, n.chars ++ tail = ']' :: rest → False := by
   intro rest heq
   cases n with
-  | int neg d =>
-      cases neg with
-      | true =>
-          simp only [Num.chars, Num.signChars, ite_true, List.cons_append, List.nil_append] at heq
-          injection heq with hh _
-          exact absurd hh (by decide)
-      | false =>
-          cases d with
-          | zero =>
-              simp only [Num.chars, Num.signChars, Bool.false_eq_true, ite_false,
-                NatLit.chars, List.cons_append, List.nil_append] at heq
-              injection heq with hh _
-              exact absurd hh (by decide)
-          | nonzero first ds =>
-              simp only [Num.chars, Num.signChars, Bool.false_eq_true, ite_false,
-                NatLit.chars, NatLit.digitChars, List.cons_append, List.nil_append] at heq
-              injection heq with hh _
-              have hd := NatLit.firstChar_digit first
-              rw [hh] at hd
-              simp at hd
+  | int n =>
+      by_cases hn : n < 0
+      · simp only [Num.chars, Num.intChars, hn, ite_true, List.cons_append,
+          List.nil_append] at heq
+        injection heq with hh _
+        exact absurd hh (by decide)
+      · have harg : Num.chars (.int n) ++ tail = (NatLit.ofNat n.natAbs).chars ++ tail := by
+          simp [Num.chars, Num.intChars, hn]
+        rw [harg] at heq
+        generalize hl : NatLit.ofNat n.natAbs = lit at *
+        cases lit with
+        | zero =>
+            simp only [NatLit.chars, List.cons_append, List.nil_append] at heq
+            injection heq with hh _
+            exact absurd hh (by decide)
+        | nonzero first ds =>
+            simp only [NatLit.chars, NatLit.digitChars, List.cons_append] at heq
+            injection heq with hh _
+            have hd := NatLit.firstChar_digit first
+            rw [hh] at hd
+            simp at hd
   | dec neg first rest' en em =>
       cases neg with
       | true =>
@@ -572,30 +567,40 @@ theorem parseValue_num (n : Num) (hn : n.WF) (fuel : Nat) (rest : List Char)
     (hctx : Ctx rest) :
     parseValue (fuel + 1) (n.chars ++ rest) = some (.num n, rest) := by
   cases n with
-  | int neg d =>
-      cases neg with
-      | true =>
-          have harg : Num.chars (.int true d) ++ rest = '-' :: (d.chars ++ rest) := rfl
-          rw [harg, parseValue.eq_9, ← harg]
-          rw [parseNum_chars (.int true d) hn rest hctx]
-      | false =>
-          cases d with
-          | zero =>
-              have harg : Num.chars (.int false .zero) ++ rest = '0' :: rest := rfl
-              rw [harg, parseValue_generic fuel '0' rest (by decide) (by decide) (by decide)
-                (by decide) (by decide) (by decide) (by decide) (by decide), ← harg]
-              rw [parseNum_chars (.int false .zero) hn rest hctx]
+  | int n =>
+      by_cases hn : n < 0
+      · have harg : Num.chars (.int n) ++ rest =
+            '-' :: ((NatLit.ofNat n.natAbs).chars ++ rest) := by
+          simp [Num.chars, Num.intChars, hn]
+        rw [harg, parseValue.eq_9, ← harg]
+        rw [parseNum_chars (.int n) trivial rest hctx]
+      · by_cases h0 : n = 0
+        · subst h0
+          have harg : Num.chars (.int 0) ++ rest = '0' :: rest := by
+            simp [Num.chars, Num.intChars, NatLit.ofNat, NatLit.chars]
+          rw [harg, parseValue_generic fuel '0' rest (by decide) (by decide) (by decide)
+            (by decide) (by decide) (by decide) (by decide) (by decide), ← harg]
+          rw [parseNum_chars (.int 0) trivial rest hctx]
+        · have hlit : NatLit.ofNat n.natAbs ≠ .zero :=
+            NatLit.ofNat_ne_zero _ (Int.natAbs_ne_zero.2 h0)
+          have harg : Num.chars (.int n) ++ rest = (NatLit.ofNat n.natAbs).chars ++ rest := by
+            simp [Num.chars, Num.intChars, hn]
+          rw [harg]
+          generalize hl : NatLit.ofNat n.natAbs = lit at *
+          cases lit with
+          | zero => exact absurd rfl hlit
           | nonzero first ds =>
               have hnl := NatLit.firstChar_ne_literals first
               have hd := NatLit.firstChar_digit first
-              have harg : Num.chars (.int false (.nonzero first ds)) ++ rest =
+              have hd0 : 0x30 ≤ (NatLit.firstChar first).toNat ∧
+                  (NatLit.firstChar first).toNat ≤ 0x39 := ⟨by omega, hd.2⟩
+              have hchars : (NatLit.nonzero first ds).chars ++ rest =
                   NatLit.firstChar first :: (ds.map Digit.toChar ++ rest) := rfl
-              have hd0 : 0x30 ≤ (NatLit.firstChar first).toNat ∧ (NatLit.firstChar first).toNat ≤ 0x39 :=
-                ⟨by omega, hd.2⟩
-              rw [harg, parseValue_generic fuel (NatLit.firstChar first)
+              rw [hchars, parseValue_generic fuel (NatLit.firstChar first)
                 (ds.map Digit.toChar ++ rest) hnl.1 hnl.2.1 hnl.2.2.1 hnl.2.2.2.1
-                hnl.2.2.2.2.1 hnl.2.2.2.2.2.1 hnl.2.2.2.2.2.2.1 hd0, ← harg]
-              rw [parseNum_chars (.int false (.nonzero first ds)) hn rest hctx]
+                hnl.2.2.2.2.1 hnl.2.2.2.2.2.1 hnl.2.2.2.2.2.2.1 hd0]
+              rw [← hchars, ← harg]
+              rw [parseNum_chars (.int n) trivial rest hctx]
   | dec neg first restd en em =>
       cases neg with
       | true =>

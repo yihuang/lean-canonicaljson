@@ -5,6 +5,7 @@
 -/
 import LeanJson.Canonicalize
 import LeanJson.Parser
+import LeanJson.Canon
 
 open LeanJson
 
@@ -52,6 +53,15 @@ def specExampleInput : String :=
 #guard canonicalize "1234567890123.5" = some "1.2345678901235E12"
 #guard canonicalize "0.5e50" =
   some (String.ofList ('5' :: List.replicate 49 '0'))
+
+-- integers are plain `Int`s and render canonically
+#guard Canon.render (Canon.int (-7)) = "-7"
+#guard Json.render (.num (.int 0)) = "0"
+#guard Json.render (.num (.int (-42))) = "-42"
+#guard Json.render (.num (.int 100000)) = "100000"
+#guard (parse "-42").map Json.render = some "-42"
+#guard (parse (Json.render (.num (.int 123456789012345678901234567890)))).map Json.render =
+  some "123456789012345678901234567890"
 
 /-! ### Strings -/
 

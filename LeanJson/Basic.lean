@@ -143,6 +143,72 @@ def val : NatLit → Nat
   | .nonzero first rest =>
       rest.foldl (fun acc d => acc * 10 + d.toNat) (first.val + 1)
 
+/-- Append a digit to the canonical digits of a literal. -/
+def snocDigit (l : NatLit) (d : Digit) : NatLit :=
+  match l with
+  | .zero => .nonzero ⟨0, by omega⟩ [d]
+  | .nonzero first rest => .nonzero first (rest ++ [d])
+
+theorem val_snocDigit (l : NatLit) (hl : l ≠ .zero) (d : Digit) :
+    (snocDigit l d).val = l.val * 10 + d.toNat := by
+  cases l with
+  | zero => exact absurd rfl hl
+  | nonzero first rest =>
+      simp [snocDigit, NatLit.val, List.foldl_append]
+
+theorem snocDigit_ne_zero (l : NatLit) (hl : l ≠ .zero) (d : Digit) :
+    snocDigit l d ≠ .zero := by
+  cases l with
+  | zero => exact absurd rfl hl
+  | nonzero first rest => simp [snocDigit]
+
+/-- Canonical literal for a nonzero natural number. -/
+def ofNatAux (n : Nat) (_h : n ≠ 0) : NatLit :=
+  if hlt : n < 10 then
+    .nonzero ⟨n - 1, by omega⟩ []
+  else
+    snocDigit (ofNatAux (n / 10) (by omega)) ⟨⟨n % 10, Nat.mod_lt _ (by decide)⟩⟩
+termination_by n
+decreasing_by omega
+
+theorem ofNatAux_spec : ∀ (n : Nat) (h : n ≠ 0),
+    (ofNatAux n h).val = n ∧ ofNatAux n h ≠ .zero := by
+  intro n h
+  induction n, h using ofNatAux.induct with
+  | case1 n h hlt =>
+      have hn : 1 ≤ n := Nat.pos_of_ne_zero h
+      constructor
+      · rw [ofNatAux.eq_1, dite_eq_left hlt]
+        simp [NatLit.val]
+        omega
+      · rw [ofNatAux.eq_1, dite_eq_left hlt]
+        simp
+  | case2 n h hge ih =>
+      obtain ⟨ihval, ihne⟩ := ih
+      have hrec : ofNatAux n h =
+          snocDigit (ofNatAux (n / 10) (by omega))
+            ⟨⟨n % 10, Nat.mod_lt _ (by decide)⟩⟩ := by
+        rw [ofNatAux.eq_1, dite_eq_right hge]
+      constructor
+      · rw [hrec, val_snocDigit _ ihne]
+        simp only [Digit.toNat]
+        omega
+      · rw [hrec]
+        exact snocDigit_ne_zero _ ihne _
+
+/-- Canonical literal for a natural number. -/
+def ofNat (n : Nat) : NatLit :=
+  if _h : n = 0 then .zero else ofNatAux n _h
+
+theorem ofNat_val (n : Nat) : (ofNat n).val = n := by
+  by_cases h : n = 0
+  · simp [ofNat, h, NatLit.val]
+  · simp [ofNat, h, (ofNatAux_spec n h).1]
+
+theorem ofNat_ne_zero (n : Nat) (h : n ≠ 0) : ofNat n ≠ .zero := by
+  simp [ofNat, h]
+  exact (ofNatAux_spec n h).2
+
 end NatLit
 
 /-- Uppercase hexadecimal digit for a value in `0..15`. -/
@@ -176,27 +242,29 @@ theorem hexVal_hexDigit (n : Nat) (h : n < 16) : hexVal? (hexDigit n) = some n :
 
 /-! ## Numbers
 
-A canonical number is stored in the exact shape of its canonical text:
+A canonical number is either an integer or a non-integer:
 
-* an integer is an optional `-` (absent for zero) followed by a canonical
-  natural literal, e.g. `0`, `-12`, `100000`;
-* a non-integer is an optional `-`, a single nonzero significand digit, `.`,
-  a nonempty string of significand fractional digits, `E`, an optional `-`,
-  and a canonical natural exponent, e.g. `1.0E-1`, `1.01E1`, `-1.5E0`.
+* an integer is a Lean `Int` (arbitrary precision, and with no `-0`), rendered
+  as plain decimal digits, e.g. `0`, `-12`, `100000`;
+* a non-integer is stored in the exact shape of its canonical text: an
+  optional `-`, a single nonzero significand digit, `.`, a nonempty string of
+  significand fractional digits, `E`, an optional `-`, and a canonical natural
+  exponent, e.g. `1.0E-1`, `1.01E1`, `-1.5E0`.
 
 Exponents may be negative and are always present for non-integers (`E0`
 included); integers never carry an exponent. -/
 
 inductive Num where
-  /-- An integer: sign and canonical digits. -/
-  | int (neg : Bool) (digits : NatLit) : Num
+  /-- An integer.  Lean's `Int` is arbitrary precision and has no `-0`, so
+  every `Int` is already in canonical form. -/
+  | int (n : Int) : Num
   /-- A non-integer in canonical exponential notation. -/
   | dec (neg : Bool) (first : Fin 9) (rest : List Digit) (expNeg : Bool) (expMag : NatLit) : Num
 deriving DecidableEq, Repr
 
 namespace Num
 
-/-- Canonicality of a number.
+/-- Canonicality of a number.  Integers are canonical by construction.
 
 * The significand fractional part is nonempty.
 * It has no trailing zero, except for the single `0` of a `.0` significand.
@@ -210,7 +278,7 @@ namespace Num
 Together with the `NatLit` invariants this makes the canonical shape unique for
 each value. -/
 def WF : Num → Prop
-  | .int neg d => d = .zero → neg = false
+  | .int _ => True
   | .dec _ _ rest expNeg expMag =>
       rest ≠ [] ∧
       (rest.getLast? = some Digit.zero → rest = [Digit.zero]) ∧
@@ -235,8 +303,8 @@ def expChars (expNeg : Bool) (expMag : NatLit) : List Char :=
 /-- `Num.WF` is decidable, constructor by constructor. -/
 def wfDecidable (n : Num) : Decidable n.WF := by
   cases n with
-  | int neg d =>
-      show Decidable (d = .zero → neg = false)
+  | int _ =>
+      show Decidable True
       infer_instance
   | dec neg first rest expNeg expMag =>
       show Decidable (rest ≠ [] ∧
@@ -251,9 +319,13 @@ instance : DecidablePred Num.WF := wfDecidable
 /-- Computable canonicality check for numbers. -/
 def wfB (n : Num) : Bool := decide n.WF
 
+/-- Canonical characters of an integer. -/
+def intChars (n : Int) : List Char :=
+  (if n < 0 then ['-'] else []) ++ (NatLit.ofNat n.natAbs).chars
+
 /-- Canonical rendering of a number (without any surrounding whitespace). -/
 def chars : Num → List Char
-  | .int neg d => signChars neg ++ d.chars
+  | .int n => intChars n
   | .dec neg first rest expNeg expMag =>
       signChars neg ++ sigChars first rest ++ expChars expNeg expMag
 

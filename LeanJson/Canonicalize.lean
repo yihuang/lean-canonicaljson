@@ -166,33 +166,6 @@ def stripLeadZeros : List Digit → List Digit
   | d :: ds => if d = Digit.zero then stripLeadZeros ds else d :: ds
   | [] => []
 
-/-- Digits of a natural number, most significant first. -/
-def natToDigits (n : Nat) : List Digit :=
-  if h : n < 10 then
-    [⟨⟨n, h⟩⟩]
-  else
-    natToDigits (n / 10) ++ [⟨⟨n % 10, Nat.mod_lt _ (by decide)⟩⟩]
-termination_by n
-decreasing_by omega
-
-/-- A canonical `NatLit` for a natural number. -/
-def natLitOfNat (n : Nat) : NatLit :=
-  if _h : n = 0 then
-    .zero
-  else
-    match natToDigits n with
-    | [] => .zero
-    | d :: ds =>
-        .nonzero ⟨if d.val.val = 0 then 0 else d.val.val - 1, by
-          have := d.val.isLt; split <;> omega⟩ ds
-
-/-- Build a `NatLit` from a nonzero digit list (whose head is nonzero). -/
-def natLitOfDigits : List Digit → NatLit
-  | [] => .zero
-  | d :: ds =>
-      .nonzero ⟨if d.val.val = 0 then 0 else d.val.val - 1, by
-        have := d.val.isLt; split <;> omega⟩ ds
-
 def digitsValue (ds : List Digit) : Nat :=
   ds.foldl (fun acc d => acc * 10 + d.val.val) 0
 
@@ -241,7 +214,7 @@ def parseGNum (cs : List Char) : Option (Num × List Char) :=
           let allDigits := intDigits ++ fracDigits
           let stripped := stripLeadZeros allDigits
           if stripped = [] then
-            some (.int false .zero, rest3)
+            some (.int 0, rest3)
           else
             let z := trailZeroCount stripped
             let sig := stripped.take (stripped.length - z)
@@ -253,20 +226,21 @@ def parseGNum (cs : List Char) : Option (Num × List Char) :=
             if 0 ≤ k then
               let extra := zerosDigits k.toNat
               match sig with
-              | [] => some (.int false .zero, rest3)
+              | [] => some (.int 0, rest3)
               | d :: ds =>
-                  some (.int neg (natLitOfDigits (d :: (ds ++ extra))), rest3)
+                  let val : Nat := digitsValue (d :: (ds ++ extra))
+                  some (.int (if neg then -(Int.ofNat val) else Int.ofNat val), rest3)
             else
               let m : Int := Int.ofNat sig.length
               let e : Int := k + m - 1
               let expNeg' := decide (e < 0)
-              let expMag' := natLitOfNat e.natAbs
+              let expMag' := NatLit.ofNat e.natAbs
               let frac :=
                 match sig with
                 | [] => [Digit.zero]
                 | _ :: ds => if ds = [] then [Digit.zero] else ds
               match sig with
-              | [] => some (.int false .zero, rest3)
+              | [] => some (.int 0, rest3)
               | d :: _ =>
                   some (.dec neg ⟨if d.val.val = 0 then 0 else d.val.val - 1, by
                     have := d.val.isLt; split <;> omega⟩ frac expNeg' expMag', rest3)
