@@ -95,6 +95,9 @@ def int (n : Int) : Canon := ⟨.num (.int n), by simp [Json.WF, Num.WF]⟩
 
 def str (s : JStr) (hs : JStr.WF s) : Canon := ⟨.str s, by simpa [Json.WF] using hs⟩
 
+/-- A string from a Lean `String` (which contains no lone surrogates). -/
+def ofString (s : String) : Canon := str (JStr.ofString s) (JStr.ofString_wf s)
+
 def arr (xs : List Canon) : Canon :=
   ⟨.arr (xs.map Canon.val), by
     simp only [Json.WF]

@@ -130,6 +130,11 @@ canonicalizeString : String → Except String String
 Json.num (.int (-42)) : Json
 Canon.int (-42) : Canon
 
+-- native String input, converted to the exact internal representation
+Json.ofString "hi" : Json
+Canon.ofString "hi" : Canon
+Json.ofDecimal "0.1" : Option Json     -- some (1.0E-1)
+
 -- refinement type carrying the canonicality proof
 Canon.parse : String → Option Canon
 Canon.render : Canon → String

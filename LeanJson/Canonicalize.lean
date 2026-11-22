@@ -362,4 +362,16 @@ def canonicalizeString (s : String) : Except String String :=
   | some t => .ok t
   | none => .error "invalid JSON"
 
+/-- Parse a single JSON number literal (any RFC 8259 spelling) into canonical
+form.  This is the native-`String` input path for numbers; it is exact, unlike
+a `Float` conversion. -/
+def Num.ofDecimal (s : String) : Option Num :=
+  match parseGNum (skipWs s.toList) with
+  | some (n, rest) => if skipWs rest = [] ∧ n.wfB then some n else none
+  | none => none
+
+/-- A canonical number value from its decimal spelling. -/
+def Json.ofDecimal (s : String) : Option Json :=
+  (Num.ofDecimal s).map .num
+
 end LeanJson

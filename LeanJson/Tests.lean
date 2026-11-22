@@ -54,6 +54,18 @@ def specExampleInput : String :=
 #guard canonicalize "0.5e50" =
   some (String.ofList ('5' :: List.replicate 49 '0'))
 
+-- native String input for string values (no lone surrogates involved)
+#guard Json.render (Json.ofString "hi \"there\"") = "\"hi \\\"there\\\"\""
+#guard Canon.render (Canon.ofString "😃") = "\"😃\""
+
+-- native String input for numbers, exact (no binary float)
+#guard (Num.ofDecimal "1.0").map Num.render = some "1"
+#guard (Num.ofDecimal "0.1").map Num.render = some "1.0E-1"
+#guard (Num.ofDecimal "-12.50e2").map Num.render = some "-1250"
+#guard (Num.ofDecimal "1000000000000000000000000000000.5").map Num.render =
+  some "1.0000000000000000000000000000005E30"
+#guard (Num.ofDecimal "nan").isNone
+
 -- integers are plain `Int`s and render canonically
 #guard Canon.render (Canon.int (-7)) = "-7"
 #guard Json.render (.num (.int 0)) = "0"

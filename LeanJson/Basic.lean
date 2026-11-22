@@ -33,6 +33,13 @@ import Init
 
 namespace LeanJson
 
+/-- Every Lean `Char` is a Unicode scalar value, hence below `U+110000`. -/
+theorem Char.toNat_lt (c : Char) : c.toNat < 0x110000 := by
+  have h := c.valid
+  simp only [UInt32.isValidChar, Nat.isValidChar] at h
+  show c.val.toNat < 0x110000
+  omega
+
 /-! ## Code points and strings -/
 
 /-- A string is a sequence of Unicode code points.  Surrogates (`0xD800` to
@@ -59,6 +66,12 @@ def wfB (s : JStr) : Bool := s.all (fun c => decide (c < 0x110000))
 
 /-- Decode a Lean `String` into a code-point sequence. -/
 def ofString (s : String) : JStr := s.toList.map Char.toNat
+
+theorem ofString_wf (s : String) : WF (ofString s) := by
+  intro c hc
+  simp only [ofString, List.mem_map] at hc
+  obtain ⟨ch, -, rfl⟩ := hc
+  exact Char.toNat_lt ch
 
 /-- Encode a code-point sequence as a Lean `String`.  Code points that Lean
 cannot represent (surrogates) become `U+0000`; use this only on strings known
