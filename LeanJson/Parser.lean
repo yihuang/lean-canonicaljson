@@ -35,78 +35,30 @@ def parseNatLit : List Char → Option (NatLit × List Char)
         none
   | [] => none
 
-/-- Parse an exponent in canonical form: `E`, an optional `-`, then a
-canonical natural literal.  `E-0` is rejected (the canonical spelling of zero
-is `0`). -/
-def parseExpPart : List Char → Option (Bool × NatLit × List Char)
-  | 'E' :: '-' :: cs =>
-      match parseNatLit cs with
-      | some (.zero, _) => none
-      | some (.nonzero first rest, rest') => some (true, .nonzero first rest, rest')
-      | none => none
-  | 'E' :: cs =>
-      match parseNatLit cs with
-      | some (m, rest) => some (false, m, rest)
-      | none => none
-  | _ => none
-
-/-- Canonicality conditions of a non-integer significand and exponent. -/
-def decOK (rest : List Digit) (expNeg : Bool) (expMag : NatLit) : Prop :=
-  rest ≠ [] ∧
-  (rest.getLast? = some Digit.zero → rest = [Digit.zero]) ∧
-  (rest = [Digit.zero] → expNeg = true) ∧
-  (expNeg = false → expMag.val < rest.length) ∧
-  (expNeg = true → expMag ≠ .zero)
-
-instance decidableDecOK (rest : List Digit) (expNeg : Bool) (expMag : NatLit) :
-    Decidable (decOK rest expNeg expMag) := by
-  unfold decOK
-  infer_instance
-
-/-- `decOK` agrees with the canonicality predicate on numbers. -/
-theorem decOK_is_WF (neg : Bool) (first : Fin 9) (rest : List Digit)
-    (expNeg : Bool) (expMag : NatLit) :
-    decOK rest expNeg expMag ↔ (Num.dec neg first rest expNeg expMag).WF := Iff.rfl
-
-/-- Build a non-integer if it satisfies the canonicality conditions. -/
-def mkDec (neg : Bool) (first : Fin 9) (rest : List Digit)
-    (expNeg : Bool) (expMag : NatLit) : Option Num :=
-  if decOK rest expNeg expMag then some (.dec neg first rest expNeg expMag) else none
-
-/-- Parse the fractional and exponent part of a non-integer, after `d1.`. -/
-def parseDec (neg : Bool) (first : Fin 9) (cs : List Char) : Option (Num × List Char) :=
-  match cs with
-  | c :: cs' =>
-      match Digit.ofChar? c with
-      | some d =>
-          let (ds, rest2) := parseDigits cs'
-          match parseExpPart rest2 with
-          | some (expNeg, expMag, rest3) =>
-              match mkDec neg first (d :: ds) expNeg expMag with
-              | some n => some (n, rest3)
-              | none => none
-          | none => none
-      | none => none
-  | [] => none
-
 /-- The integer with sign `neg` and canonical magnitude literal `lit`. -/
 def mkInt (neg : Bool) (lit : NatLit) : Num :=
   .int (if neg then -(Int.ofNat lit.val) else Int.ofNat lit.val)
 
-/-- Parse a canonical number after its sign. -/
+/-- Parse a canonical number after its sign.  Non-integers are ordinary
+decimals: a natural literal, `.`, and fractional digits with no trailing zero. -/
 def parseNumSign (neg : Bool) (cs : List Char) : Option (Num × List Char) :=
   match parseNatLit cs with
   | none => none
-  | some (.zero, rest) =>
-      if neg then none else some (mkInt false .zero, rest)
-  | some (.nonzero first [], rest) =>
+  | some (lit, rest) =>
       match rest with
-      | '.' :: cs' => parseDec neg first cs'
-      | _ => some (mkInt neg (.nonzero first []), rest)
-  | some (.nonzero first (d :: ds), rest) =>
-      match rest with
-      | '.' :: _ => none
-      | _ => some (mkInt neg (.nonzero first (d :: ds)), rest)
+      | '.' :: c :: cs' =>
+          match Digit.ofChar? c with
+          | some d =>
+              let (ds, rest') := parseDigits cs'
+              let frac := d :: ds
+              if frac.getLast? = some Digit.zero then none
+              else some (.dec neg lit frac, rest')
+          | none =>
+              if neg = true ∧ lit = .zero then none
+              else some (mkInt neg lit, rest)
+      | _ =>
+          if neg = true ∧ lit = .zero then none
+          else some (mkInt neg lit, rest)
 
 /-- Parse a canonical number, with an optional leading minus sign. -/
 def parseNum : List Char → Option (Num × List Char)

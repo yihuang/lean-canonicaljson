@@ -64,11 +64,13 @@ def canon_number(d):
         z += 1
     k = exp + z
     ds = str(D)
+    prefix = '-' if sign else ''
     if k >= 0:
-        return ('-' if sign else '') + ds + '0' * k
-    e = k + len(ds) - 1
-    frac = ds[1:] if len(ds) > 1 else '0'
-    return ('-' if sign else '') + ds[0] + '.' + frac + 'E' + str(e)
+        return prefix + ds + '0' * k
+    f = -k
+    if f >= len(ds):
+        return prefix + '0.' + '0' * (f - len(ds)) + ds
+    return prefix + ds[:len(ds) - f] + '.' + ds[len(ds) - f:]
 
 
 def canon(v):

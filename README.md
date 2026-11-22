@@ -1,12 +1,16 @@
 # lean-json
 
-A Lean 4 implementation of **JSON Canonical Form**
-([gibson042/canonicaljson-spec](https://gibson042.github.io/canonicaljson-spec/)),
-with a machine-checked parser/printer core and an executable canonicaliser for
+A Lean 4 implementation of a **canonical JSON** format in the spirit of
+[JSON Canonical Form](https://gibson042.github.io/canonicaljson-spec/), with a
+machine-checked parser/printer core and an executable canonicaliser for
 arbitrary RFC 8259 input.
 
-* The **canonical form** is exactly the one defined by the specification
-  (section [Definition](https://gibson042.github.io/canonicaljson-spec/#definition)).
+Simplifications relative to the specification (deliberate, and documented
+below): non-integers are written as ordinary decimals instead of scientific
+notation, and lone surrogates are unsupported (Lean `String`s cannot hold them).
+
+* The **canonical form** follows the specification except for the two
+  simplifications above.
 * `render` produces canonical text for every well-formed value.
 * `parse` accepts *exactly* the canonical texts and nothing else; it is a
   bijection with `render`, with inverse `render` (proved).
@@ -22,7 +26,7 @@ import LeanJson
 -- some "{\"whitespace\":\" \\t\\n\\r\"}"
 
 -- canonical texts parse and re-render unchanged
-#eval (parse "{\"a\":1,\"b\":[1.0E-1,true]}").map Json.render
+#eval (parse "{\"a\":1,\"b\":[0.1,true]}").map Json.render
 ```
 
 ## Specification conformance
@@ -33,7 +37,7 @@ import LeanJson
 | members ordered by UCS code point of their names | `strLtGo`, `SortedKeys`; comparison is on the code points of the `String`, not UTF-16 code units |
 | lone surrogates preserved (`U+D800`–`U+DFFF`) | **not supported**: strings are Lean `String`s, which cannot represent lone surrogates; such escapes are rejected (well-formed UTF-16 pairs are combined) |
 | integers without sign for zero, without `.`, exponent or leading zeros | `Num.int`; `-0` and `0.0` both canonicalise to `0` |
-| non-integers in exponential notation: single nonzero significand digit, nonempty fractional part, no trailing zeros (except `.0`), capital `E`, no `+`, no exponent leading zeros | `Num.dec`, canonicality predicate `Num.WF`, parser checks |
+| non-integers: **simplified to ordinary decimal notation** — sign, integer part, `.`, fractional digits without a trailing zero; no exponent (the specification instead requires `d.ddd E e`) | `Num.dec`, canonicality predicate `Num.WF` |
 | strings in minimal-length UTF-8, two-character escapes `\b \t \n \f \r \" \\` where possible | `escapeChar` |
 | `\u00xx` uppercase for remaining C0 controls; everything else raw | `escapeChar` |
 | no raw C0 controls; no escape for characters that can be represented directly | `parseStringChars` rejects non-minimal escapes; `escapeChar` emits raw characters for them |
@@ -45,10 +49,14 @@ Number normalisation, e.g.:
 | `1.0`, `1`, `1e0`, `10.0e-1` | `1` |
 | `-0`, `-0.0`, `-0e10` | `0` |
 | `1e2` | `100` |
-| `0.1`, `0.10`, `1.0E-1` | `1.0E-1` |
-| `10.1`, `101e-1` | `1.01E1` |
-| `1.5` | `1.5E0` |
-| `-2.5e-3` | `-2.5E-3` |
+| `0.1`, `0.10`, `1.0E-1` | `0.1` |
+| `10.1`, `101e-1` | `10.1` |
+| `1.5` | `1.5` |
+| `-2.5e-3` | `-0.0025` |
+| `1e-7` | `0.0000001` |
+
+Exponent notation is accepted on input (and normalised away); the canonical
+output never uses it.
 
 Strings are native Lean `String`s; well-formed UTF-16 surrogate pairs in escapes
 are combined, while lone-surrogate escapes are rejected:
@@ -102,8 +110,8 @@ inputs of any size.
 8259 documents:
 
 * insignificant whitespace is accepted everywhere;
-* any valid number literal is normalised (arbitrary precision, no floating
-  point);
+* any valid number literal is normalised to a plain decimal (arbitrary
+  precision, no floating point, exponent notation expanded);
 * all JSON escapes are accepted, including `\/`, lowercase hex, and UTF-16
   surrogate pairs; lone surrogates are rejected (Lean `String` cannot hold them);
 * member names are re-sorted by code point; duplicate names keep the **last**
@@ -135,7 +143,7 @@ Canon.int (-42) : Canon
 Json.ofString "hi" : Json
 Canon.ofString "hi" : Canon
 Canon.str "hi" : Canon
-Json.ofDecimal "0.1" : Option Json     -- some (1.0E-1)
+Json.ofDecimal "0.1" : Option Json     -- some (0.1)
 
 -- refinement type carrying the canonicality proof
 Canon.parse : String → Option Canon
@@ -144,9 +152,9 @@ Canon.obj : List (JStr × Canon) → SortedStrings (kvs.map Prod.fst) → Canon
 ```
 
 Strings are Lean `String`s (`JStr` is an alias for `String`).  Escapes are
-minimised as the specification requires; the one deliberate deviation is that
-lone surrogates (`U+D800`–`U+DFFF`) are rejected, since `String` cannot
-represent them.  `JStr.ofString` / `JStr.toString` are identities kept for
+minimised as the specification requires.  The two deliberate deviations are
+plain-decimal numbers (no exponential notation) and rejecting lone surrogates
+(`U+D800`–`U+DFFF`), since `String` cannot represent them.  `JStr.ofString` / `JStr.toString` are identities kept for
 API symmetry.
 
 ## Build and test
@@ -166,7 +174,8 @@ writes its canonical form and exits 0 on success.
 ```
 
 `LeanJson/Tests.lean` contains compile-time checks (via `#guard`) for the
-specification's example (minus lone surrogates), number normalisation, escape
+specification's example (re-expressed with plain-decimal numbers and without
+lone surrogates), number normalisation, escape
 minimisation, surrogate-pair handling, member ordering/deduplication, strict-parser rejections and
 canonicaliser/parser round-trips.  `test/` contains a Python reference
 implementation and a differential fuzzer used to cross-check the canonicaliser
@@ -189,6 +198,9 @@ python3 test/fuzz.py
   100000 zeros).
 * Strings above `U+001F` other than `"` and `\` are emitted raw, as required,
   including `DEL` and the Unicode line separators.
+* Non-integers use ordinary decimal notation, not the specification's
+  exponential form; this is a deliberate simplification for now.
+* Exponents on input can expand to very long plain decimals (e.g. `1e-100000`).
 * Lone-surrogate escapes are rejected rather than replaced, so the
   specification's `"lone surrogate":"\uDEAD"` example is unsupported.  This is
   the only deviation from JSON Canonical Form; everything else is implemented

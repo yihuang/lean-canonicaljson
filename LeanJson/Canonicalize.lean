@@ -5,9 +5,9 @@
   defines the canonical form and proves that the parser accepts exactly the
   canonical texts.  This module adds an executable front-end that reads any
   RFC 8259 document (insignificant whitespace, any number spelling, any string
-  escapes, unsorted or duplicated member names) and produces its JSON
-  Canonical Form, as specified by
-  <https://gibson042.github.io/canonicaljson-spec/>.
+  escapes, unsorted or duplicated member names) and produces this library's
+  canonical form: JSON Canonical Form with plain-decimal non-integers (no
+  scientific notation) and with lone-surrogate escapes rejected.
 
   This front-end is deliberately thin and is not part of the machine-checked
   development: its result is re-validated with the verified `wfB` predicate, so
@@ -224,25 +224,16 @@ def parseGNum (cs : List Char) : Option (Num × List Char) :=
             let k : Int := expVal - fracLen + Int.ofNat z
             if 0 ≤ k then
               let extra := zerosDigits k.toNat
-              match sig with
-              | [] => some (.int 0, rest3)
-              | d :: ds =>
-                  let val : Nat := digitsValue (d :: (ds ++ extra))
-                  some (.int (if neg then -(Int.ofNat val) else Int.ofNat val), rest3)
+              let val : Nat := digitsValue (sig ++ extra)
+              some (.int (if neg then -(Int.ofNat val) else Int.ofNat val), rest3)
             else
-              let m : Int := Int.ofNat sig.length
-              let e : Int := k + m - 1
-              let expNeg' := decide (e < 0)
-              let expMag' := NatLit.ofNat e.natAbs
-              let frac :=
-                match sig with
-                | [] => [Digit.zero]
-                | _ :: ds => if ds = [] then [Digit.zero] else ds
-              match sig with
-              | [] => some (.int 0, rest3)
-              | d :: _ =>
-                  some (.dec neg ⟨if d.val.val = 0 then 0 else d.val.val - 1, by
-                    have := d.val.isLt; split <;> omega⟩ frac expNeg' expMag', rest3)
+              let f : Nat := (-k).toNat
+              let wholeDigits : List Digit :=
+                if f < sig.length then sig.take (sig.length - f) else [Digit.zero]
+              let frac : List Digit :=
+                if f < sig.length then sig.drop (sig.length - f)
+                else zerosDigits (f - sig.length) ++ sig
+              some (.dec neg (NatLit.ofNat (digitsValue wholeDigits)) frac, rest3)
 
 /-! ## Values -/
 

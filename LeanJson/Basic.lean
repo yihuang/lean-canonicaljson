@@ -2,7 +2,10 @@
   Canonical JSON: syntax tree and canonical renderer.
 
   This follows the JSON Canonical Form specification
-  <https://gibson042.github.io/canonicaljson-spec/>:
+  <https://gibson042.github.io/canonicaljson-spec/>, with two deliberate
+  simplifications: non-integers are written as ordinary decimals (no
+  exponential notation), and lone surrogates are unsupported (Lean `String`s
+  cannot represent them).  The specification rules that remain are:
 
   * no insignificant whitespace;
   * object members ordered lexicographically by the UCS code points of their
@@ -10,11 +13,8 @@
   * integers (numbers with a zero-valued fractional part) written in plain
     decimal, without a leading minus sign for zero, without a decimal point,
     without an exponent and without insignificant leading zeroes;
-  * non-integers written in exponential notation with a nonzero single-digit
-    significand integer part, a nonempty significand fractional part, no
-    trailing zeroes in that fractional part (other than a ``.0`` required to
-    satisfy the previous point), a capital ``E``, no plus sign and no
-    insignificant leading zeroes in the exponent;
+  * non-integers written as sign, integer part, ``.`` and a nonempty sequence
+    of fractional digits with no trailing zero;
   * strings in minimal-length UTF-8, using the two-character escapes
     ``\b \t \n \f \r \" \\`` where possible and six-character uppercase
     ``\u00xx`` escapes for the remaining C0 controls; every other code point
@@ -236,47 +236,27 @@ inductive Num where
   /-- An integer.  Lean's `Int` is arbitrary precision and has no `-0`, so
   every `Int` is already in canonical form. -/
   | int (n : Int) : Num
-  /-- A non-integer in canonical exponential notation. -/
-  | dec (neg : Bool) (first : Fin 9) (rest : List Digit) (expNeg : Bool) (expMag : NatLit) : Num
+  /-- A non-integer written as an ordinary decimal: sign, integer part and a
+  nonempty sequence of fractional digits without a trailing zero. -/
+  | dec (neg : Bool) (whole : NatLit) (frac : List Digit) : Num
 deriving DecidableEq, Repr
 
 namespace Num
 
 /-- Canonicality of a number.  Integers are canonical by construction.
 
-* The significand fractional part is nonempty.
-* It has no trailing zero, except for the single `0` of a `.0` significand.
-* A `.0` significand denotes an integer `d·10^e`, so its exponent must be
-  negative (otherwise the number would be written as an integer).
-* A nonnegative exponent is only allowed when it leaves a fractional part;
-  equivalently `expMag < rest.length`.
-* A negative exponent has a nonzero magnitude (the canonical spelling of an
-  exponent zero is `0`, never `-0`).
-
-Together with the `NatLit` invariants this makes the canonical shape unique for
-each value. -/
+A non-integer has a nonempty fractional part whose last digit is not zero.
+Together with the `NatLit` invariants this makes the decimal shape unique for
+each value, and it never overlaps the integer branch. -/
 def WF : Num → Prop
   | .int _ => True
-  | .dec _ _ rest expNeg expMag =>
-      rest ≠ [] ∧
-      (rest.getLast? = some Digit.zero → rest = [Digit.zero]) ∧
-      (rest = [Digit.zero] → expNeg = true) ∧
-      (expNeg = false → expMag.val < rest.length) ∧
-      (expNeg = true → expMag ≠ .zero)
+  | .dec _ _ frac => frac ≠ [] ∧ frac.getLast? ≠ some Digit.zero
 
 /-- Sign characters of a number. -/
 def signChars (b : Bool) : List Char := if b then ['-'] else []
 
-/-- Fractional (significand) digits. -/
-def fracChars (rest : List Digit) : List Char := rest.map Digit.toChar
-
-/-- Significand characters of a non-integer: `d.ddd`. -/
-def sigChars (first : Fin 9) (rest : List Digit) : List Char :=
-  NatLit.firstChar first :: '.' :: fracChars rest
-
-/-- Exponent characters of a non-integer: `E`, optional `-`, canonical digits. -/
-def expChars (expNeg : Bool) (expMag : NatLit) : List Char :=
-  ['E'] ++ signChars expNeg ++ expMag.chars
+/-- Fractional digits. -/
+def fracChars (frac : List Digit) : List Char := frac.map Digit.toChar
 
 /-- `Num.WF` is decidable, constructor by constructor. -/
 def wfDecidable (n : Num) : Decidable n.WF := by
@@ -284,12 +264,8 @@ def wfDecidable (n : Num) : Decidable n.WF := by
   | int _ =>
       show Decidable True
       infer_instance
-  | dec neg first rest expNeg expMag =>
-      show Decidable (rest ≠ [] ∧
-        (rest.getLast? = some Digit.zero → rest = [Digit.zero]) ∧
-        (rest = [Digit.zero] → expNeg = true) ∧
-        (expNeg = false → expMag.val < rest.length) ∧
-        (expNeg = true → expMag ≠ .zero))
+  | dec neg whole frac =>
+      show Decidable (frac ≠ [] ∧ frac.getLast? ≠ some Digit.zero)
       infer_instance
 
 instance : DecidablePred Num.WF := wfDecidable
@@ -304,8 +280,7 @@ def intChars (n : Int) : List Char :=
 /-- Canonical rendering of a number (without any surrounding whitespace). -/
 def chars : Num → List Char
   | .int n => intChars n
-  | .dec neg first rest expNeg expMag =>
-      signChars neg ++ sigChars first rest ++ expChars expNeg expMag
+  | .dec neg whole frac => signChars neg ++ whole.chars ++ '.' :: fracChars frac
 
 end Num
 

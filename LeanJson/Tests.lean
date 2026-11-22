@@ -9,9 +9,10 @@ import LeanJson.Canon
 
 open LeanJson
 
-/-- The example from the specification (already in canonical form). -/
+/-- The specification's example, re-expressed in this library's simplified
+plain-decimal number format (no scientific notation for now). -/
 def specExample : String :=
-  "{\"-0\":0,\"-1\":-1,\"0.1\":1.0E-1,\"1\":1,\"10.1\":1.01E1,\"emoji\":\"😃\"," ++
+  "{\"-0\":0,\"-1\":-1,\"0.1\":0.1,\"1\":1,\"10.1\":10.1,\"emoji\":\"😃\"," ++
   "\"escape\":\"\\u001B\",\"whitespace\":\" \\t\\n\\r\"}"
 
 -- The canonical text is accepted and reproduced exactly.
@@ -38,19 +39,19 @@ def specExampleInput : String :=
 #guard canonicalize "1e2" = some "100"
 #guard canonicalize "1E+2" = some "100"
 #guard canonicalize "100.0" = some "100"
-#guard canonicalize "1.5" = some "1.5E0"
-#guard canonicalize "15e-1" = some "1.5E0"
-#guard canonicalize "0.1" = some "1.0E-1"
-#guard canonicalize "1.0E-1" = some "1.0E-1"
-#guard canonicalize "10.1" = some "1.01E1"
-#guard canonicalize "0.001" = some "1.0E-3"
-#guard canonicalize "-2.5e-3" = some "-2.5E-3"
+#guard canonicalize "1.5" = some "1.5"
+#guard canonicalize "15e-1" = some "1.5"
+#guard canonicalize "0.1" = some "0.1"
+#guard canonicalize "1.0E-1" = some "0.1"
+#guard canonicalize "10.1" = some "10.1"
+#guard canonicalize "0.001" = some "0.001"
+#guard canonicalize "-2.5e-3" = some "-0.0025"
 #guard canonicalize "1234500" = some "1234500"
 #guard canonicalize "1.2345e6" = some "1234500"
-#guard canonicalize "1e-7" = some "1.0E-7"
+#guard canonicalize "1e-7" = some "0.0000001"
 #guard canonicalize "1e50" = some (String.ofList ('1' :: List.replicate 50 '0'))
-#guard canonicalize "1e-50" = some "1.0E-50"
-#guard canonicalize "1234567890123.5" = some "1.2345678901235E12"
+#guard canonicalize "1e-50" = some (String.ofList ('0' :: '.' :: List.replicate 49 '0' ++ ['1']))
+#guard canonicalize "1234567890123.5" = some "1234567890123.5"
 #guard canonicalize "0.5e50" =
   some (String.ofList ('5' :: List.replicate 49 '0'))
 
@@ -60,10 +61,10 @@ def specExampleInput : String :=
 
 -- native String input for numbers, exact (no binary float)
 #guard (Num.ofDecimal "1.0").map Num.render = some "1"
-#guard (Num.ofDecimal "0.1").map Num.render = some "1.0E-1"
+#guard (Num.ofDecimal "0.1").map Num.render = some "0.1"
 #guard (Num.ofDecimal "-12.50e2").map Num.render = some "-1250"
 #guard (Num.ofDecimal "1000000000000000000000000000000.5").map Num.render =
-  some "1.0000000000000000000000000000005E30"
+  some "1000000000000000000000000000000.5"
 #guard (Num.ofDecimal "nan").isNone
 
 -- integers are plain `Int`s and render canonically
@@ -119,6 +120,8 @@ is the front-end for arbitrary input. -/
 #guard (parse "\"\\uD83D\\uDE03\"").isNone
 #guard (parse "\"😃\"").map Json.render = some "\"😃\""
 #guard (parse "1.0E0").isNone
+#guard (parse "1.0").isNone
+#guard (parse "1.50").isNone
 #guard (parse "01").isNone
 
 /-! ### Canonicaliser round-trips through the verified parser -/

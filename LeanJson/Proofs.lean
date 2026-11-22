@@ -168,123 +168,75 @@ theorem NatLit.chars_not_dot (n : NatLit) (rest : List Char) :
 
 /-! ## Number parsing -/
 
-theorem expChars_digitStop (expNeg : Bool) (expMag : NatLit) (rest : List Char) :
-    DigitStop (Num.expChars expNeg expMag ++ rest) := by
-  cases expNeg <;> simp [Num.expChars, Num.signChars, DigitStop, NotDigit]
+/-- Every canonical natural literal starts with a decimal digit. -/
+theorem NatLit.chars_cons_digit (lit : NatLit) (rest : List Char) :
+    ∃ c cs, lit.chars ++ rest = c :: cs ∧ 0x30 ≤ c.toNat ∧ c.toNat ≤ 0x39 := by
+  cases lit with
+  | zero => exact ⟨'0', rest, rfl, by decide⟩
+  | nonzero first ds =>
+      refine ⟨NatLit.firstChar first, ds.map Digit.toChar ++ rest, rfl, ?_⟩
+      have hd := NatLit.firstChar_digit first
+      exact ⟨by omega, hd.2⟩
 
-theorem parseExpPart_pos (expMag : NatLit) (hm : expMag ≠ .zero) (tail : List Char)
-    (hctx : Ctx tail) :
-    parseExpPart (Num.expChars true expMag ++ tail) = some (true, expMag, tail) := by
-  cases expMag with
-  | zero => exact absurd rfl hm
-  | nonzero first rest =>
-      have hctx' : DigitStop tail := hctx.digitStop
-      simp only [Num.expChars, Num.signChars, ite_true, List.nil_append,
-        List.cons_append]
-      rw [parseExpPart.eq_1]
-      rw [parseNatLit_chars (.nonzero first rest) tail hctx']
+/-- A decimal digit is none of the JSON value introducers. -/
+theorem digit_ne_literals {c : Char} (h : 0x30 ≤ c.toNat ∧ c.toNat ≤ 0x39) :
+    c ≠ 'n' ∧ c ≠ 't' ∧ c ≠ 'f' ∧ c ≠ '[' ∧ c ≠ '{' ∧ c ≠ '"' ∧
+      c ≠ '-' ∧ c ≠ ']' ∧ c ≠ '}' := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+    (intro heq
+     have hc : c.toNat = _ := congrArg Char.toNat heq
+     simp at hc
+     omega)
 
-theorem parseExpPart_neg (expMag : NatLit) (tail : List Char) (hctx : Ctx tail) :
-    parseExpPart (Num.expChars false expMag ++ tail) = some (false, expMag, tail) := by
-  have hctx' : DigitStop tail := hctx.digitStop
-  have hdash : ∀ cs, expMag.chars ++ tail = '-' :: cs → False :=
-    NatLit.chars_not_dash expMag tail
-  simp only [Num.expChars, Num.signChars, Bool.false_eq_true, ite_false, List.nil_append,
-    List.cons_append]
-  rw [parseExpPart.eq_2 _ hdash]
-  rw [parseNatLit_chars expMag tail hctx']
+/-- Parse the decimal part of a canonical non-integer after its integer part. -/
+theorem parseNumSign_dec (neg : Bool) (whole : NatLit) (frac : List Digit)
+    (h : (Num.dec neg whole frac).WF) (tail : List Char) (hctx : Ctx tail) :
+    parseNumSign neg (whole.chars ++ ('.' :: (Num.fracChars frac ++ tail)))
+      = some (.dec neg whole frac, tail) := by
+  obtain ⟨hne, hlast⟩ := h
+  cases frac with
+  | nil => exact absurd rfl hne
+  | cons d ds =>
+      have hstop : DigitStop ('.' :: (Num.fracChars (d :: ds) ++ tail)) := by
+        simp [DigitStop, NotDigit]
+      unfold parseNumSign
+      rw [parseNatLit_chars whole ('.' :: (Num.fracChars (d :: ds) ++ tail))
+        (by simp [DigitStop, NotDigit])]
+      simp only [Num.fracChars, List.map_cons, List.cons_append, Digit.ofChar_toChar]
+      rw [parseDigits_chars ds tail hctx.digitStop]
+      dsimp only
+      rw [ite_eq_right hlast]
 
-theorem parseNumSign_zero (tail : List Char) :
+theorem parseNumSign_zero (tail : List Char) (hctx : Ctx tail) :
     parseNumSign false (NatLit.zero.chars ++ tail) = some (.int 0, tail) := by
   have h : NatLit.zero.chars ++ tail = '0' :: tail := rfl
   unfold parseNumSign
   rw [h, parseNatLit.eq_1]
-  simp [mkInt, NatLit.val]
+  dsimp only
+  cases tail with
+  | nil => simp [mkInt, NatLit.val]
+  | cons c cs =>
+      have hc : c ≠ '.' := by
+        intro heq
+        exact hctx.noDot (by rw [heq])
+      cases cs <;> simp [hc, mkInt, NatLit.val]
 
 theorem parseNumSign_int (neg : Bool) (lit : NatLit) (hl : lit ≠ .zero)
     (tail : List Char) (hctx : Ctx tail) :
     parseNumSign neg (lit.chars ++ tail) = some (mkInt neg lit, tail) := by
   unfold parseNumSign
   rw [parseNatLit_chars lit tail hctx.digitStop]
+  dsimp only
   cases lit with
   | zero => exact absurd rfl hl
   | nonzero first ds =>
-      cases ds with
-      | nil =>
-          cases tail with
-          | nil => rfl
-          | cons c cs =>
-              have hc : c ≠ '.' := by
-                intro heq
-                apply hctx.noDot
-                show c = '.'
-                exact heq
-              cases cs <;> simp [hc]
-      | cons d ds =>
-          cases tail with
-          | nil => rfl
-          | cons c cs =>
-              have hc : c ≠ '.' := by
-                intro heq
-                apply hctx.noDot
-                show c = '.'
-                exact heq
-              cases cs <;> simp [hc]
-
-theorem parseDec_chars (neg : Bool) (first : Fin 9) (rest : List Digit) (expNeg : Bool)
-    (expMag : NatLit) (h : (Num.dec neg first rest expNeg expMag).WF)
-    (tail : List Char) (hctx : Ctx tail) :
-    parseDec neg first (Num.fracChars rest ++ Num.expChars expNeg expMag ++ tail)
-      = some (.dec neg first rest expNeg expMag, tail) := by
-  obtain ⟨hne, htrail, hzero, hpos, hneg⟩ := h
-  cases rest with
-  | nil => exact absurd rfl hne
-  | cons d ds =>
-      have hok : decOK (d :: ds) expNeg expMag := ⟨hne, htrail, hzero, hpos, hneg⟩
-      simp only [Num.fracChars, List.map_cons, List.cons_append, List.append_assoc]
-      unfold parseDec
-      dsimp only
-      rw [Digit.ofChar_toChar]
-      dsimp only
-      rw [parseDigits_chars ds (Num.expChars expNeg expMag ++ tail)
-        (expChars_digitStop expNeg expMag tail)]
-      dsimp only
-      cases expNeg with
-      | true =>
-          rw [parseExpPart_pos expMag (fun heq => hneg rfl heq) tail hctx]
-          dsimp only
-          rw [show mkDec neg first (d :: ds) true expMag =
-              some (.dec neg first (d :: ds) true expMag) from by
-            unfold mkDec
-            rw [ite_eq_left hok]]
-      | false =>
-          rw [parseExpPart_neg expMag tail hctx]
-          dsimp only
-          rw [show mkDec neg first (d :: ds) false expMag =
-              some (.dec neg first (d :: ds) false expMag) from by
-            unfold mkDec
-            rw [ite_eq_left hok]]
-
-theorem parseNumSign_dec (neg : Bool) (first : Fin 9) (rest : List Digit) (expNeg : Bool)
-    (expMag : NatLit) (h : (Num.dec neg first rest expNeg expMag).WF)
-    (tail : List Char) (hctx : Ctx tail) :
-    parseNumSign neg (Num.sigChars first rest ++ Num.expChars expNeg expMag ++ tail)
-      = some (.dec neg first rest expNeg expMag, tail) := by
-  obtain ⟨hne, htrail, hzero, hpos, hneg⟩ := h
-  have hw : (Num.dec neg first rest expNeg expMag).WF := ⟨hne, htrail, hzero, hpos, hneg⟩
-  cases rest with
-  | nil => exact absurd rfl hne
-  | cons d ds =>
-      have hstop : DigitStop ('.' :: (Num.fracChars (d :: ds) ++
-          Num.expChars expNeg expMag ++ tail)) := by
-        simp [DigitStop, NotDigit]
-      have hch : Num.sigChars first (d :: ds) ++ Num.expChars expNeg expMag ++ tail =
-          (NatLit.nonzero first []).chars ++
-            ('.' :: (Num.fracChars (d :: ds) ++ Num.expChars expNeg expMag ++ tail)) := rfl
-      unfold parseNumSign
-      rw [hch, parseNatLit_chars (.nonzero first []) _ hstop]
-      dsimp only
-      exact parseDec_chars neg first (d :: ds) expNeg expMag hw tail hctx
+      cases tail with
+      | nil => simp [mkInt]
+      | cons c cs =>
+          have hc : c ≠ '.' := by
+            intro heq
+            exact hctx.noDot (by rw [heq])
+          cases cs <;> simp [hc, mkInt]
 
 theorem parseNum_chars (n : Num) (hn : n.WF) (tail : List Char) (hctx : Ctx tail) :
     parseNum (n.chars ++ tail) = some (n, tail) := by
@@ -312,7 +264,7 @@ theorem parseNum_chars (n : Num) (hn : n.WF) (tail : List Char) (hctx : Ctx tail
             injection heq with h1 _
             exact absurd h1 (by decide)
           rw [harg, parseNum.eq_2 _ hdash]
-          exact parseNumSign_zero tail
+          exact parseNumSign_zero tail hctx
         · have hlit : NatLit.ofNat n.natAbs ≠ .zero :=
             NatLit.ofNat_ne_zero _ (Int.natAbs_ne_zero.2 h0)
           have harg : Num.chars (.int n) ++ tail = (NatLit.ofNat n.natAbs).chars ++ tail := by
@@ -325,27 +277,22 @@ theorem parseNum_chars (n : Num) (hn : n.WF) (tail : List Char) (hctx : Ctx tail
           have h1 : ((n.natAbs : Int)) = n := by
             simpa using Int.ofNat_natAbs_of_nonneg (Int.not_lt.1 hn)
           simp [mkInt, NatLit.ofNat_val, h1]
-  | dec neg first rest expNeg expMag =>
+  | dec neg whole frac =>
       cases neg with
       | true =>
-          simp only [Num.chars, Num.signChars, ite_true, List.cons_append, List.nil_append,
-            List.append_assoc]
-          rw [parseNum.eq_1]
-          simpa only [List.append_assoc] using
-            parseNumSign_dec true first rest expNeg expMag hn tail hctx
+          have harg : Num.chars (.dec true whole frac) ++ tail =
+              '-' :: (whole.chars ++ ('.' :: (Num.fracChars frac ++ tail))) := by
+            simp [Num.chars, Num.signChars, List.append_assoc]
+          rw [harg, parseNum.eq_1]
+          exact parseNumSign_dec true whole frac hn tail hctx
       | false =>
-          have hdash : ∀ cs, Num.sigChars first rest ++ Num.expChars expNeg expMag ++ tail
-              = '-' :: cs → False := by
-            intro cs heq
-            have hnat := NatLit.firstChar_digit first
-            simp only [Num.sigChars, Num.fracChars, List.cons_append, List.append_assoc] at heq
-            injection heq with hhead _
-            rw [hhead] at hnat
-            simp at hnat
-          simp only [Num.chars, Num.signChars, Bool.false_eq_true, ite_false, List.nil_append]
-          rw [parseNum.eq_2 _ hdash]
-          simpa only [List.append_assoc] using
-            parseNumSign_dec false first rest expNeg expMag hn tail hctx
+          have harg : Num.chars (.dec false whole frac) ++ tail =
+              whole.chars ++ ('.' :: (Num.fracChars frac ++ tail)) := by
+            simp [Num.chars, Num.signChars, List.append_assoc]
+          have hdash : ∀ cs, whole.chars ++ ('.' :: (Num.fracChars frac ++ tail))
+              = '-' :: cs → False := NatLit.chars_not_dash whole _
+          rw [harg, parseNum.eq_2 _ hdash]
+          exact parseNumSign_dec false whole frac hn tail hctx
 
 /-! ## String parsing -/
 
@@ -480,19 +427,27 @@ theorem Num.chars_cons_ne_bracket (n : Num) (tail : List Char) :
             have hd := NatLit.firstChar_digit first
             rw [hh] at hd
             simp at hd
-  | dec neg first rest' en em =>
+  | dec neg whole frac =>
       cases neg with
       | true =>
-          simp only [Num.chars, Num.signChars, ite_true, List.cons_append, List.nil_append] at heq
+          have harg : Num.chars (.dec true whole frac) ++ tail =
+              '-' :: (whole.chars ++ ('.' :: (Num.fracChars frac ++ tail))) := by
+            simp [Num.chars, Num.signChars, List.append_assoc]
+          rw [harg] at heq
           injection heq with hh _
           exact absurd hh (by decide)
       | false =>
-          simp only [Num.chars, Num.signChars, Bool.false_eq_true, ite_false,
-            Num.sigChars] at heq
+          have harg : Num.chars (.dec false whole frac) ++ tail =
+              whole.chars ++ ('.' :: (Num.fracChars frac ++ tail)) := by
+            simp [Num.chars, Num.signChars, List.append_assoc]
+          rw [harg] at heq
+          obtain ⟨c, cs, hchars, hd⟩ := NatLit.chars_cons_digit whole
+            ('.' :: (Num.fracChars frac ++ tail))
+          rw [hchars] at heq
           injection heq with hh _
-          have hd := NatLit.firstChar_digit first
-          rw [hh] at hd
-          simp at hd
+          have hle := hd.2
+          rw [hh] at hle
+          simp at hle
 
 theorem Json.chars_cons_ne_bracket (j : Json) (tail : List Char) :
     ∀ rest, j.chars ++ tail = ']' :: rest → False := by
@@ -588,26 +543,24 @@ theorem parseValue_num (n : Num) (hn : n.WF) (fuel : Nat) (rest : List Char)
                 hnl.2.2.2.2.1 hnl.2.2.2.2.2.1 hnl.2.2.2.2.2.2.1 hd0]
               rw [← hchars, ← harg]
               rw [parseNum_chars (.int n) trivial rest hctx]
-  | dec neg first restd en em =>
+  | dec neg whole frac =>
       cases neg with
       | true =>
-          have harg : Num.chars (.dec true first restd en em) ++ rest =
-              '-' :: (Num.sigChars first restd ++ Num.expChars en em ++ rest) := rfl
+          have harg : Num.chars (.dec true whole frac) ++ rest =
+              '-' :: (whole.chars ++ ('.' :: (Num.fracChars frac ++ rest))) := by
+            simp [Num.chars, Num.signChars, List.append_assoc]
           rw [harg, parseValue.eq_9, ← harg]
-          rw [parseNum_chars (.dec true first restd en em) hn rest hctx]
+          rw [parseNum_chars (.dec true whole frac) hn rest hctx]
       | false =>
-          have hnl := NatLit.firstChar_ne_literals first
-          have hd := NatLit.firstChar_digit first
-          have harg : Num.chars (.dec false first restd en em) ++ rest =
-              NatLit.firstChar first ::
-                ('.' :: (Num.fracChars restd ++ Num.expChars en em ++ rest)) := rfl
-          have hd0 : 0x30 ≤ (NatLit.firstChar first).toNat ∧ (NatLit.firstChar first).toNat ≤ 0x39 :=
-            ⟨by omega, hd.2⟩
-          rw [harg, parseValue_generic fuel (NatLit.firstChar first)
-            ('.' :: (Num.fracChars restd ++ Num.expChars en em ++ rest))
-            hnl.1 hnl.2.1 hnl.2.2.1 hnl.2.2.2.1
-            hnl.2.2.2.2.1 hnl.2.2.2.2.2.1 hnl.2.2.2.2.2.2.1 hd0, ← harg]
-          rw [parseNum_chars (.dec false first restd en em) hn rest hctx]
+          have harg : Num.chars (.dec false whole frac) ++ rest =
+              whole.chars ++ ('.' :: (Num.fracChars frac ++ rest)) := by
+            simp [Num.chars, Num.signChars, List.append_assoc]
+          obtain ⟨c, cs, hchars, hd⟩ := NatLit.chars_cons_digit whole
+            ('.' :: (Num.fracChars frac ++ rest))
+          obtain ⟨hn', ht', hf', hl', ho', hq', hm', -, -⟩ := digit_ne_literals hd
+          rw [harg, hchars, parseValue_generic fuel c cs hn' ht' hf' hl' ho' hq' hm' hd]
+          rw [← hchars, ← harg]
+          rw [parseNum_chars (.dec false whole frac) hn rest hctx]
 
 theorem parseValue_str (s : JStr) (fuel : Nat) (rest : List Char) :
     parseValue (fuel + 1) (encodeString s ++ rest) = some (.str s, rest) := by
