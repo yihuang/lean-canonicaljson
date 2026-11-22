@@ -15,7 +15,8 @@ def P3 (xs : List Json) : Prop :=
     parseElems fuel (elemsChars xs ++ ']' :: rest) = some (xs, rest)
 
 def P4 (kvs : List KV) : Prop :=
-  ((kvs.map KV.key).Nodup ∧ ∀ m ∈ kvs, (KV.value m).WF) →
+  (SortedKeys kvs ∧ (∀ m ∈ kvs, JStr.WF (KV.key m)) ∧
+    (∀ m ∈ kvs, (KV.value m).WF)) →
     ∀ (fuel : Nat) (rest : List Char), fuel ≥ membersFuel kvs → Ctx rest →
       parseMembers fuel (membersChars kvs ++ '}' :: rest) = some (kvs, rest)
 
@@ -32,23 +33,19 @@ theorem parseValue_complete : ∀ j : Json, P1 j :=
       | zero => simp [Json.fuel] at hfuel
       | succ f => simp [parseValue, Json.chars])
     (by
-      intro n hWF fuel rest hfuel hctx
-      cases fuel with
-      | zero => simp [Json.fuel] at hfuel
-      | succ f => simpa only [Json.chars] using parseValue_num n f rest hctx.numStop)
-    (by
-      intro s hWF fuel rest hfuel hctx
+      intro n hn fuel rest hfuel hctx
       cases fuel with
       | zero => simp [Json.fuel] at hfuel
       | succ f =>
-          simp only [Json.chars, encodeString, List.cons_append, List.append_assoc,
-            List.nil_append]
-          rw [Nat.add_one]
-          rw [parseValue.eq_8 f (escapeChars s.toList ++ '"' :: rest)]
-          have hs : parseString ('"' :: (escapeChars s.toList ++ '"' :: rest)) = some (s, rest) := by
-            simpa [encodeString, List.cons_append, List.singleton_append, List.append_assoc]
-              using parseString_encodeString s rest
-          rw [hs])
+          have hn' : n.WF := by simpa [Json.WF] using hn
+          simpa only [Json.chars] using parseValue_num n hn' f rest hctx)
+    (by
+      intro s hs fuel rest hfuel hctx
+      cases fuel with
+      | zero => simp [Json.fuel] at hfuel
+      | succ f =>
+          have hs' : JStr.WF s := by simpa [Json.WF] using hs
+          simpa only [Json.chars] using parseValue_str s hs' f rest)
     (by
       intro xs ih hWF fuel rest hfuel hctx
       cases fuel with
@@ -69,7 +66,8 @@ theorem parseValue_complete : ∀ j : Json, P1 j :=
       | zero => simp [Json.fuel] at hfuel
       | succ f =>
           have hfuel' : f + 1 ≥ membersFuel kvs + 1 := by simpa [Json.fuel] using hfuel
-          have hwf : ((kvs.map KV.key).Nodup ∧ ∀ m ∈ kvs, (KV.value m).WF) := by
+          have hwf : SortedKeys kvs ∧ (∀ m ∈ kvs, JStr.WF (KV.key m)) ∧
+              (∀ m ∈ kvs, (KV.value m).WF) := by
             simpa [Json.WF] using hWF
           have hf : f ≥ membersFuel kvs := by omega
           have he := ih hwf f rest hf hctx
@@ -78,7 +76,8 @@ theorem parseValue_complete : ∀ j : Json, P1 j :=
           simp only [List.cons_append]
           rw [parseValue.eq_7 f (membersChars kvs ++ '}' :: rest)]
           rw [he]
-          simp [checkObj, hwf.1])
+          have hb : sortedKeysB kvs = true := sortedKeysB_iff.2 hwf.1
+          simp [checkObj, hb])
     (by
       intro k v ih hv
       exact ih hv)
@@ -137,12 +136,15 @@ theorem parseValue_complete : ∀ j : Json, P1 j :=
     (by
       intro head tail ihHead ihTail hWF fuel rest hfuel hctx
       rcases head with ⟨k, v⟩
-      have hv : v.WF := hWF.2 (.mk k v) (by simp)
-      have htail : ((tail.map KV.key).Nodup ∧ ∀ m ∈ tail, (KV.value m).WF) := by
-        constructor
-        · exact hWF.1.of_cons
+      have hv : v.WF := hWF.2.2 (.mk k v) (by simp)
+      have hk : JStr.WF k := hWF.2.1 (.mk k v) (by simp)
+      have htail : (SortedKeys tail ∧ (∀ m ∈ tail, JStr.WF (KV.key m)) ∧
+          (∀ m ∈ tail, (KV.value m).WF)) := by
+        refine ⟨SortedKeys.tail hWF.1, ?_, ?_⟩
         · intro m hm
-          exact hWF.2 m (by simp [hm])
+          exact hWF.2.1 m (by simp [hm])
+        · intro m hm
+          exact hWF.2.2 m (by simp [hm])
       cases fuel with
       | zero => simp [membersFuel] at hfuel
       | succ f =>
@@ -166,7 +168,7 @@ theorem parseValue_complete : ∀ j : Json, P1 j :=
               have hstr : parseString (encodeString k ++ ':' :: v.chars ++ '}' :: rest) =
                   some (k, ':' :: (v.chars ++ '}' :: rest)) := by
                 simpa [encodeString, List.cons_append, List.singleton_append, List.append_assoc,
-                  List.nil_append] using parseString_encodeString k (':' :: (v.chars ++ '}' :: rest))
+                  List.nil_append] using parseString_encodeString k hk (':' :: (v.chars ++ '}' :: rest))
               rw [hstr]
               simp
               have hheadBrace' : parseValue f (v.chars ++ '}' :: rest) = some (v, '}' :: rest) := by
@@ -187,7 +189,7 @@ theorem parseValue_complete : ∀ j : Json, P1 j :=
                   (membersChars (m :: ms) ++ '}' :: rest)) =
                   some (k, ':' :: (v.chars ++ ',' :: (membersChars (m :: ms) ++ '}' :: rest))) := by
                 simpa [encodeString, List.cons_append, List.singleton_append, List.append_assoc,
-                  List.nil_append] using parseString_encodeString k (':' :: (v.chars ++ ',' ::
+                  List.nil_append] using parseString_encodeString k hk (':' :: (v.chars ++ ',' ::
                     (membersChars (m :: ms) ++ '}' :: rest)))
               rw [hstr]
               simp

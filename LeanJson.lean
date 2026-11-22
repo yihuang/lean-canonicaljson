@@ -6,3 +6,5 @@ import LeanJson.Bounds
 import LeanJson.Roundtrip
 import LeanJson.Soundness
 import LeanJson.Decidable
+import LeanJson.Canon
+import LeanJson.Canonicalize

@@ -1,108 +1,178 @@
 # lean-json
 
-A small, fully verified **strict JSON** implementation in Lean 4.
+A Lean 4 implementation of **JSON Canonical Form**
+([gibson042/canonicaljson-spec](https://gibson042.github.io/canonicaljson-spec/)),
+with a machine-checked parser/printer core and an executable canonicaliser for
+arbitrary RFC 8259 input.
 
-The parser accepts *exactly* the canonical language produced by the printer,
-and the two directions are proven inverse on well-formed values.
-
-Completeness (printer → parser), `LeanJson/Completeness.lean`,
-`LeanJson/Bounds.lean`, `LeanJson/Roundtrip.lean`:
-
-* `parse_render (j) (hj : j.WF) : parse j.render = some j`
-* `render_injective` : `render` is injective on well-formed values
-
-Soundness (parser → printer), `LeanJson/Soundness.lean`:
-
-* `parse_sound : parse s = some j → j.WF ∧ s = j.render`
-* `parseChars_sound : parseChars cs = some j → j.WF ∧ cs = j.chars`
-* `parse_render_iff : parse s = some j ↔ j.WF ∧ j.render = s`
-* `parse_some_iff : (∃ j, parse s = some j) ↔ ∃ j, j.WF ∧ j.render = s`
-* `parseChars_iff : parseChars cs = some j ↔ j.WF ∧ cs = j.chars`
-
-Together these give the promised bijection
-(`parse_render_bijection_strong`): `parse` is a bijection between canonical
-texts and well-formed values, with inverse `render`.
-
-The fuel used by the public parser is the single linear function
-`parseFuel n = 4 * n + 20` (`LeanJson/Basic.lean`), and `fuel_bound` proves it is
-sufficient for every rendered value, so `parse` and `render` are inverse for
-inputs of *any* size.
-
-## Canonical syntax
-
-The accepted language is deliberately strict and whitespace-free:
-
-* no whitespace anywhere;
-* objects preserve insertion order and may not contain duplicate keys;
-* numbers are canonical: optional `-`, no leading zeroes, optional `.digits`,
-  optional `e`/`e-` with a canonical natural exponent (no `+`, no `e02`);
-* strings use the canonical escapes `\"`, `\\`, and `\u00XX` (uppercase hex)
-  for control characters below `U+0020`; other characters are raw;
-* arrays/objects reject trailing commas and trailing input.
-
-Because number literals are stored in their canonical spelling (rather than
-normalised to a mathematical value), serialisation is exact.
-
-## API
+* The **canonical form** is exactly the one defined by the specification
+  (section [Definition](https://gibson042.github.io/canonicaljson-spec/#definition)).
+* `render` produces canonical text for every well-formed value.
+* `parse` accepts *exactly* the canonical texts and nothing else; it is a
+  bijection with `render`, with inverse `render` (proved).
+* `canonicalize` turns any RFC 8259 document (whitespace, any number spelling,
+  any escape spelling, unsorted/duplicate member names) into canonical text and
+  re-validates the result with the verified `wfB` predicate.
 
 ```lean
 import LeanJson
 
-open LeanJson
+-- the example from the specification
+#eval canonicalize "{ \"whitespace\": \" \\u0009\\u000a\\u000d\" }"
+-- some "{\"whitespace\":\" \\t\\n\\r\"}"
 
-#eval (parse "{\"a\":[1,true,null]}").map Json.render
--- some "{\"a\":[1,true,null]}"
-
-#eval (parse "[01]")        -- none (leading zero)
-#eval (parse "[1,]")        -- none (trailing comma)
-#eval (parse "{\"a\":1,\"a\":2}") -- none (duplicate key)
-#eval (parse "\"\\n\"")     -- none (non-canonical escape)
+-- canonical texts parse and re-render unchanged
+#eval (parse "{\"a\":1,\"b\":[1.0E-1,true]}").map Json.render
 ```
 
-Values are built with:
+## Specification conformance
+
+| Canonical-form requirement | Implementation |
+| --- | --- |
+| UTF-8, no insignificant whitespace | `Json.chars` / `Json.render`; inter-token whitespace is never emitted |
+| members ordered by UCS code point of their names | `strLtGo`, `SortedKeys`; comparison is on code points (`List Nat`), not UTF-16 code units |
+| lone surrogates preserved (`U+D800`–`U+DFFF`) | strings are code-point sequences (`JStr = List Nat`), so lone surrogates survive; they are emitted as `\uDxxx` |
+| integers without sign for zero, without `.`, exponent or leading zeros | `Num.int`; `-0` and `0.0` both canonicalise to `0` |
+| non-integers in exponential notation: single nonzero significand digit, nonempty fractional part, no trailing zeros (except `.0`), capital `E`, no `+`, no exponent leading zeros | `Num.dec`, canonicality predicate `Num.WF`, parser checks |
+| strings in minimal-length UTF-8, two-character escapes `\b \t \n \f \r \" \\` where possible | `escapeCp` |
+| `\u00xx` uppercase for remaining C0 controls and `\uDxxx` for lone surrogates; everything else raw | `escapeCp` |
+| no raw C0 controls; no escape for characters that can be represented directly | `parseStringChars` rejects non-minimal escapes; `escapeCp` emits raw characters for them |
+
+Number normalisation, e.g.:
+
+| input | canonical form |
+| --- | --- |
+| `1.0`, `1`, `1e0`, `10.0e-1` | `1` |
+| `-0`, `-0.0`, `-0e10` | `0` |
+| `1e2` | `100` |
+| `0.1`, `0.10`, `1.0E-1` | `1.0E-1` |
+| `10.1`, `101e-1` | `1.01E1` |
+| `1.5` | `1.5E0` |
+| `-2.5e-3` | `-2.5E-3` |
+
+Strings keep lone surrogates and combine well-formed UTF-16 pairs:
+
+```
+"\uD83D\uDE03"  ↦  "😃"
+"\uDEAD"        ↦  "\uDEAD"
+"\u0041"        ↦  "A"
+"\u0008"        ↦  "\b"
+```
+
+## Verified core
+
+The verified part is `LeanJson.Basic`, `Parser`, `Proofs`, `Completeness`,
+`Bounds`, `Roundtrip`, `Soundness`, `Decidable` and `Canon`; it contains no
+`sorry`/`admit`.
+
+Round-trip (`LeanJson/Roundtrip.lean`):
+
+* `parse_render (j) (hj : j.WF) : parse j.render = some j`
+* `render_injective` : `render` is injective on well-formed values
+* `parse_render_bijection` : `parse` and `render` are mutually inverse between
+  well-formed values and canonical texts
+
+Soundness (`LeanJson/Soundness.lean`):
+
+* `parse_sound : parse s = some j → j.WF ∧ s = j.render`
+* `parse_render_iff : parse s = some j ↔ j.WF ∧ j.render = s`
+* `parse_some_iff : (∃ j, parse s = some j) ↔ ∃ j, j.WF ∧ j.render = s`
+* `parseChars_iff : parseChars cs = some j ↔ j.WF ∧ j.chars = cs`
+
+The public parser is a validator: it checks the result is well formed (`wfB`)
+and that its canonical rendering is exactly the input text.  Hence the accepted
+language is, by construction, the set of canonical texts.
+
+Well-formedness (`Json.WF`) means: canonical numbers (`Num.WF`), valid code
+points in strings and keys (`JStr.WF`), and strictly increasing keys at every
+level (`SortedKeys`).  `wfB` is the executable checker, with
+`wfB_iff : wfB j = true ↔ j.WF` and a `Decidable` instance for `Json.WF`.
+
+The parser fuel is the linear function `parseFuel n = 4 * n + 20`; `fuel_bound`
+proves it sufficient for every rendered value, so the bijection holds for
+inputs of any size.
+
+## Canonicaliser front-end
+
+`LeanJson/Canonicalize.lean` adds `canonicalize : String → Option String`
+(and `canonicalizeString : String → Except String String`) for arbitrary RFC
+8259 documents:
+
+* insignificant whitespace is accepted everywhere;
+* any valid number literal is normalised (arbitrary precision, no floating
+  point);
+* all JSON escapes are accepted, including `\/`, lowercase hex, and UTF-16
+  surrogate pairs; lone surrogates are preserved;
+* member names are re-sorted by code point; duplicate names keep the **last**
+  occurrence (the usual JSON object convention).
+
+The front-end is intentionally thin and is *not* part of the machine-checked
+development.  Its result is validated with the verified `wfB`, so it only ever
+returns the canonical rendering of a well-formed value; its conformance to the
+specification is covered by the test suite.
+
+## API
 
 ```lean
-inductive Json where
-  | null | bool (b : Bool) | num (n : Num) | str (s : String)
-  | arr (xs : List Json)
-  | obj (kvs : List KV)
+-- strict, verified parser (accepts canonical texts only)
+Json.parse : String → Option Json
+Json.render : Json → String
+Json.WF : Json → Prop
+wfB : Json → Bool
+
+-- arbitrary-input canonicaliser
+canonicalize : String → Option String
+canonicalizeString : String → Except String String
+
+-- refinement type carrying the canonicality proof
+Canon.parse : String → Option Canon
+Canon.render : Canon → String
+Canon.obj : List (JStr × Canon) → (∀ p ∈ kvs, JStr.WF p.1) →
+  SortedStrings (kvs.map Prod.fst) → Canon
 ```
 
-`Json.WF` is the well-formedness predicate (unique object keys at every
-level). `Json.render` produces the canonical text.
+Strings are `JStr = List Nat` (Unicode code points) because Lean's `String`
+cannot represent lone surrogates, which canonical form must preserve.  Helpers
+`JStr.ofString` / `JStr.toString` convert to and from `String` when no lone
+surrogate is involved.
 
-Well-formedness is decidable (`LeanJson/Decidable.lean`).  Because `Json.WF`
-itself is defined by well-founded recursion, the executable check is `wfB`:
-
-```lean
-#eval wfB (.obj [.mk "a" .null, .mk "a" .null])       -- false
-#eval wfB (.obj [.mk "a" .null, .mk "b" (.arr [])])   -- true
-
-example (j : Json) : wfB j = true ↔ j.WF := wfB_iff j
--- `Json.WF` also has a `Decidable` instance:
-example (j : Json) : Decidable j.WF := inferInstance
-```
-
-## Build
+## Build and test
 
 ```bash
-lake build
+lake build                 # library and proofs
+lake build canonicaljson   # command-line canonicaliser (needs a C toolchain)
 ```
 
-The development contains no `sorry`/admit.
+The executable `canonicaljson` is compatible with the validation harness of the
+specification repository: it takes one JSON document as its first argument,
+writes its canonical form and exits 0 on success.
+
+```bash
+./.lake/build/bin/canonicaljson '{"b":1,"a":[1.0,-0]}'
+# {"a":[1,0],"b":1}
+```
+
+`LeanJson/Tests.lean` contains compile-time checks (via `#guard`) for the
+specification's example, number normalisation, escape minimisation, surrogate
+handling, member ordering/deduplication, strict-parser rejections and
+canonicaliser/parser round-trips.  `test/` contains a Python reference
+implementation and a differential fuzzer used to cross-check the canonicaliser
+(and the verified parser on canonical texts) against an independent
+implementation of the specification:
+
+```bash
+python3 test/fuzz.py
+```
 
 ## Notes and limitations
 
-* The parser, renderer and well-formedness checker are direct recursive
-  functions (not tail recursive), so very large inputs use stack proportional
-  to the nesting/string length.  Objects are checked for duplicate keys with
-  `List.Nodup`, which is quadratic in the number of members.
-* The accepted language is a strict subset of RFC 8259: whitespace, uppercase
-  `E`, `+` exponents, leading zeroes, lower-case hex escapes, trailing commas
-  and duplicate keys are all rejected.  Interoperability therefore requires
-  canonicalising with another implementation first.
-* Number literals are kept verbatim, so `-0`, `0`, `1e0` and `1` are distinct
-  `Json` values; `DecidableEq Json` is syntactic.
-* Characters above `U+001F` other than `"` and `\` are emitted raw (including
-  `DEL` and the Unicode line separators); surrogate code points are not
-  escaped.
+* `parse` is strict by design: it accepts a document iff it is already
+  canonical, which makes the bijection theorem sharp.  Use `canonicalize` for
+  arbitrary input.
+* The canonicaliser performs a linear number of list operations; sorting,
+  deduplication and number normalisation are not optimised for huge documents.
+* Very large integer exponents expand to plain decimal integers, as the
+  specification requires (e.g. `1e100000` is rendered as `1` followed by
+  100000 zeros).
+* Strings above `U+001F` other than `"` and `\` are emitted raw, as required,
+  including `DEL` and the Unicode line separators.

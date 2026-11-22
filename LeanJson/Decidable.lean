@@ -1,62 +1,58 @@
 /-
-  A computable well-formedness check for `Json`, and a `Decidable` instance for
-  `Json.WF`.
+  `wfB` decides `Json.WF`.
 
-  `Json.WF` itself is defined by well-founded recursion, so it does not reduce
-  definitionally; `wfB` is the executable version (used by `#eval` and by
-  compiled code, e.g. `if h : j.WF then ...` via the instance below).
+  `Json.WF` is defined by well-founded recursion, so it does not reduce
+  definitionally; `wfB` is the executable version used by the parser and by
+  compiled code (`if h : j.WF then ...` uses the `Decidable` instance below).
 -/
 import LeanJson.Basic
 
 namespace LeanJson
 
-mutual
-  /-- Computable well-formedness check: object keys are unique at every level. -/
-  def wfB : Json → Bool
-    | .null | .bool _ | .num _ | .str _ => true
-    | .arr xs => wfList xs
-    | .obj kvs => decide (kvs.map KV.key).Nodup && wfKVs kvs
-  termination_by j => sizeOf j
-  decreasing_by
-    all_goals simp_wf
-    all_goals omega
+namespace JStr
 
-  /-- `wfB` on every element of a list. -/
-  def wfList : List Json → Bool
-    | [] => true
-    | x :: xs => wfB x && wfList xs
-  termination_by xs => sizeOf xs
-  decreasing_by
-    all_goals simp_wf
-    all_goals omega
+theorem wfB_iff (s : JStr) : wfB s = true ↔ WF s := by
+  unfold wfB WF
+  rw [List.all_eq_true]
+  constructor
+  · intro h c hc
+    simpa using h c hc
+  · intro h c hc
+    simp [h c hc]
 
-  /-- `wfB` on every member value of a list of object members. -/
-  def wfKVs : List KV → Bool
-    | [] => true
-    | m :: ms => wfB (KV.value m) && wfKVs ms
-  termination_by ms => sizeOf ms
-  decreasing_by
-    all_goals simp_wf
-    have h₁ : sizeOf m.value < sizeOf m := by cases m; simp [KV.value]; omega
-    all_goals omega
-end
+end JStr
 
-/-- `wfB` decides `Json.WF`. -/
+theorem Num.wfB_iff (n : Num) : n.wfB = true ↔ n.WF := by
+  unfold wfB
+  exact decide_eq_true_iff
+
 theorem wfB_iff : ∀ j : Json, wfB j = true ↔ j.WF :=
   Json.rec (motive_1 := fun j => wfB j = true ↔ j.WF)
-    (motive_2 := fun m => wfB (KV.value m) = true ↔ (KV.value m).WF)
+    (motive_2 := fun m => wfKV m = true ↔ JStr.WF (KV.key m) ∧ (KV.value m).WF)
     (motive_3 := fun xs => wfList xs = true ↔ ∀ x ∈ xs, x.WF)
-    (motive_4 := fun kvs => wfKVs kvs = true ↔ ∀ m ∈ kvs, (KV.value m).WF)
+    (motive_4 := fun kvs => wfKVs kvs = true ↔
+      ∀ m ∈ kvs, JStr.WF (KV.key m) ∧ (KV.value m).WF)
     (by simp [wfB, Json.WF])
     (by intro b; cases b <;> simp [wfB, Json.WF])
-    (by simp [wfB, Json.WF])
-    (by simp [wfB, Json.WF])
+    (by intro n; simp [wfB, Json.WF, Num.wfB_iff])
+    (by intro s; simp [wfB, Json.WF, JStr.wfB_iff])
     (by intro xs ih; simpa [wfB, Json.WF] using ih)
     (by
       intro kvs ih
-      simp only [wfB, Json.WF, Bool.and_eq_true, decide_eq_true_eq]
-      exact ⟨fun ⟨h1, h2⟩ => ⟨h1, ih.1 h2⟩, fun ⟨h1, h2⟩ => ⟨h1, ih.2 h2⟩⟩)
-    (by intro k v ih; exact ih)
+      simp only [wfB, Json.WF, Bool.and_eq_true, sortedKeysB_iff]
+      constructor
+      · rintro ⟨h1, h2⟩
+        exact ⟨h1, fun m hm => (ih.1 h2 m hm).1, fun m hm => (ih.1 h2 m hm).2⟩
+      · rintro ⟨h1, h2, h3⟩
+        exact ⟨h1, ih.2 (fun m hm => ⟨h2 m hm, h3 m hm⟩)⟩)
+    (by
+      intro k v ih
+      simp only [wfKV, KV.key, KV.value, Bool.and_eq_true]
+      constructor
+      · rintro ⟨hk, hv⟩
+        exact ⟨(JStr.wfB_iff k).1 hk, ih.1 hv⟩
+      · rintro ⟨hk, hv⟩
+        exact ⟨(JStr.wfB_iff k).2 hk, ih.2 hv⟩)
     (by simp [wfList])
     (by
       intro head tail ihHead ihTail

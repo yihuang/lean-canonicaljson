@@ -5,3 +5,7 @@ defaultTargets = ["LeanJson"]
 [[lean_lib]]
 name = "LeanJson"
 globs = ["LeanJson", "LeanJson.*"]
+
+[[lean_exe]]
+name = "canonicaljson"
+root = "CanonicalJson"

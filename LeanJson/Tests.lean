@@ -1,0 +1,107 @@
+/-
+  Compile-time checks of the canonical form against the examples and edge cases
+  from the JSON Canonical Form specification
+  <https://gibson042.github.io/canonicaljson-spec/>.
+-/
+import LeanJson.Canonicalize
+import LeanJson.Parser
+
+open LeanJson
+
+/-- The example from the specification (already in canonical form). -/
+def specExample : String :=
+  "{\"-0\":0,\"-1\":-1,\"0.1\":1.0E-1,\"1\":1,\"10.1\":1.01E1,\"emoji\":\"😃\"," ++
+  "\"escape\":\"\\u001B\",\"lone surrogate\":\"\\uDEAD\",\"whitespace\":\" \\t\\n\\r\"}"
+
+-- The canonical text is accepted and reproduced exactly.
+#guard (parse specExample).map Json.render = some specExample
+-- The canonicaliser leaves canonical text unchanged.
+#guard canonicalize specExample = some specExample
+
+/-- The same document with insignificant whitespace and non-canonical spellings. -/
+def specExampleInput : String :=
+  " { \"whitespace\" : \" \\u0009\\u000a\\u000d\" ,\n" ++
+  "   \"escape\" : \"\\u001b\" , \"emoji\" : \"\\uD83D\\uDE03\" ,\n" ++
+  "   \"lone surrogate\" : \"\\udEaD\" , \"10.1\" : 10.10 , \"1\" : 1.0 ,\n" ++
+  "   \"0.1\" : 0.10 , \"-1\" : -1.000 , \"-0\" : -0.0 } "
+
+#guard canonicalize specExampleInput = some specExample
+
+/-! ### Numbers -/
+
+#guard canonicalize "1" = some "1"
+#guard canonicalize "1.0" = some "1"
+#guard canonicalize "-0" = some "0"
+#guard canonicalize "-0.0" = some "0"
+#guard canonicalize "0.0e10" = some "0"
+#guard canonicalize "1e2" = some "100"
+#guard canonicalize "1E+2" = some "100"
+#guard canonicalize "100.0" = some "100"
+#guard canonicalize "1.5" = some "1.5E0"
+#guard canonicalize "15e-1" = some "1.5E0"
+#guard canonicalize "0.1" = some "1.0E-1"
+#guard canonicalize "1.0E-1" = some "1.0E-1"
+#guard canonicalize "10.1" = some "1.01E1"
+#guard canonicalize "0.001" = some "1.0E-3"
+#guard canonicalize "-2.5e-3" = some "-2.5E-3"
+#guard canonicalize "1234500" = some "1234500"
+#guard canonicalize "1.2345e6" = some "1234500"
+#guard canonicalize "1e-7" = some "1.0E-7"
+#guard canonicalize "1e50" = some (String.ofList ('1' :: List.replicate 50 '0'))
+#guard canonicalize "1e-50" = some "1.0E-50"
+#guard canonicalize "1234567890123.5" = some "1.2345678901235E12"
+#guard canonicalize "0.5e50" =
+  some (String.ofList ('5' :: List.replicate 49 '0'))
+
+/-! ### Strings -/
+
+#guard canonicalize "\"\\b\\t\\n\\f\\r\\\"\\\\\"" = some "\"\\b\\t\\n\\f\\r\\\"\\\\\""
+#guard canonicalize "\"\\u0000\\u001f\\u001B\"" = some "\"\\u0000\\u001F\\u001B\""
+#guard canonicalize "\"\\u0041\\u00e9\"" = some "\"Aé\""
+#guard canonicalize "\"\\/\"" = some "\"/\""
+#guard canonicalize "\"\\uD83D\\uDE03\"" = some "\"😃\""
+#guard canonicalize "\"\\uDEAD\"" = some "\"\\uDEAD\""
+#guard canonicalize "\"\\ud800\"" = some "\"\\uD800\""
+#guard canonicalize "\"𝄞\"" = some "\"𝄞\""
+
+/-! ### Objects -/
+
+#guard canonicalize "{\"b\":1,\"a\":2}" = some "{\"a\":2,\"b\":1}"
+#guard canonicalize "{\"a\":1,\"a\":2}" = some "{\"a\":2}"
+#guard canonicalize "{ \"a\" : { } , \"b\" : [ ] }" = some "{\"a\":{},\"b\":[]}"
+#guard canonicalize "{\"-\":1,\"0\":2,\"A\":3,\"a\":4,\"é\":5}" =
+  some "{\"-\":1,\"0\":2,\"A\":3,\"a\":4,\"é\":5}"
+
+-- ordering is by code point, not by UTF-16 code unit: U+E000 < U+10000
+#guard canonicalize "{\"\\uD800\\uDC00\":1,\"\\uE000\":2}" =
+  some "{\"\uE000\":2,\"𐀀\":1}"
+
+-- DEL is emitted raw
+#guard canonicalize "\"\\u007F\"" = some "\"\u007F\""
+
+/-! ### Rejections by the strict parser
+
+The verified parser accepts *exactly* canonical texts; the canonicaliser above
+is the front-end for arbitrary input. -/
+
+#guard (parse " 1").isNone
+#guard (parse "1.0").isNone
+#guard (parse "{\"b\":1,\"a\":2}").isNone
+#guard (parse "{\"a\":1,\"a\":2}").isNone
+#guard (parse "\"\\u0041\"").isNone
+#guard (parse "\"\\u0008\"").isNone
+#guard (parse "1.0E0").isNone
+#guard (parse "01").isNone
+
+/-! ### Canonicaliser round-trips through the verified parser -/
+
+def checks (inputs : List String) : Bool :=
+  inputs.all fun s =>
+    match canonicalize s with
+    | none => false
+    | some t => (parse t).map Json.render == some t
+
+#guard checks
+  ["[1,2,3]", "{\"z\":null,\"a\":[true,false]}", "\" \\t\\n\\r \"",
+   "0.0001", "-123.456e-7", "{\"k\":[{\"x\":1.5},{}]}",
+   "\"\\uD800\\uDC00\"", "[[[[[]]]]]"]

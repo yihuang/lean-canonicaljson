@@ -1,4 +1,5 @@
 import LeanJson.Bounds
+import LeanJson.Decidable
 
 namespace LeanJson
 
@@ -7,12 +8,17 @@ rendered value. -/
 theorem fuel_le_parseFuel (j : Json) : j.fuel ≤ parseFuel j.chars.length :=
   fuel_bound j
 
-/-- If the low-level parser succeeds on a complete document, `parseWithFuel`
-returns its value. -/
+/-- If the low-level parser succeeds on a complete document, is well formed and
+the document is its canonical rendering, then `parseWithFuel` returns it. -/
 theorem parseWithFuel_of_parseValue {fuel : Nat} {cs : List Char} {j : Json}
-    (h : parseValue fuel cs = some (j, [])) : parseWithFuel fuel cs = some j := by
+    (hpv : parseValue fuel cs = some (j, [])) (hwf : wfB j = true)
+    (hcs : j.chars = cs) : parseWithFuel fuel cs = some j := by
   unfold parseWithFuel
-  rw [h]
+  rw [hpv]
+  have hb : (wfB j && j.chars == cs) = true := by
+    rw [Bool.and_eq_true]
+    exact ⟨hwf, by simpa using hcs⟩
+  simp [hb]
 
 /-- Parsing the canonical character encoding of a well-formed value returns
 that value. -/
@@ -22,12 +28,12 @@ theorem parseChars_chars (j : Json) (hj : j.WF) : parseChars j.chars = some j :=
     unfold Ctx; trivial)
   rw [List.append_nil] at hpv
   unfold parseChars
-  exact parseWithFuel_of_parseValue hpv
+  exact parseWithFuel_of_parseValue hpv (wfB_iff j |>.2 hj) rfl
 
 /-- The printer followed by the parser is the identity on well-formed values. -/
 theorem parse_render (j : Json) (hj : j.WF) : parse j.render = some j := by
   have hchars : parse j.render = parseChars j.chars := by
-    simp [parse, parseChars, Json.render, String.toList_ofList]
+    simp [parse, parseChars, Json.render]
   rw [hchars]
   exact parseChars_chars j hj
 
@@ -38,10 +44,6 @@ theorem render_injective {j k : Json} (hj : j.WF) (hk : k.WF) (h : j.render = k.
   have h2 := parse_render k hk
   rw [h] at h1
   exact Option.some.inj (h1.symm.trans h2)
-
-/- Note: the genuine right-inverse property (`parse s = some j → j.render = s`)
-is `parse_sound` in `LeanJson.Soundness`, for arbitrary inputs, not just
-rendered values. -/
 
 /--
 `parse` and `render` are mutually inverse on well-formed values and their
