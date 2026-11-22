@@ -349,105 +349,92 @@ theorem parseNum_chars (n : Num) (hn : n.WF) (tail : List Char) (hctx : Ctx tail
 
 /-! ## String parsing -/
 
-theorem parseStringChars_escapeCp (c : Nat) (hc : c < 0x110000) (rest : List Char)
-    (cs : JStr) (r : List Char) (h : parseStringChars rest = some (cs, r)) :
-    parseStringChars (escapeCp c ++ rest) = some (c :: cs, r) := by
-  unfold escapeCp
-  split
-  · rename_i hq
-    subst hq
-    show parseStringChars ('\\' :: '"' :: rest) = some (0x22 :: cs, r)
-    simp [parseStringChars, h]
-  split
-  · rename_i hb
-    subst hb
-    show parseStringChars ('\\' :: '\\' :: rest) = some (0x5C :: cs, r)
-    simp [parseStringChars, h]
-  split
-  · rename_i h8
-    subst h8
-    show parseStringChars ('\\' :: 'b' :: rest) = some (0x08 :: cs, r)
-    simp [parseStringChars, h]
-  split
-  · rename_i h9
-    subst h9
-    show parseStringChars ('\\' :: 't' :: rest) = some (0x09 :: cs, r)
-    simp [parseStringChars, h]
-  split
-  · rename_i ha
-    subst ha
-    show parseStringChars ('\\' :: 'n' :: rest) = some (0x0A :: cs, r)
-    simp [parseStringChars, h]
-  split
-  · rename_i hc'
-    subst hc'
-    show parseStringChars ('\\' :: 'f' :: rest) = some (0x0C :: cs, r)
-    simp [parseStringChars, h]
-  split
-  · rename_i hd
-    subst hd
-    show parseStringChars ('\\' :: 'r' :: rest) = some (0x0D :: cs, r)
-    simp [parseStringChars, h]
-  split
-  · rename_i hu
-    have h1 : hexVal? (hexDigit (c / 0x1000 % 16)) = some (c / 0x1000 % 16) :=
-      hexVal_hexDigit _ (by omega)
-    have h2 : hexVal? (hexDigit (c / 0x100 % 16)) = some (c / 0x100 % 16) :=
-      hexVal_hexDigit _ (by omega)
-    have h3 : hexVal? (hexDigit (c / 0x10 % 16)) = some (c / 0x10 % 16) :=
-      hexVal_hexDigit _ (by omega)
-    have h4 : hexVal? (hexDigit (c % 16)) = some (c % 16) :=
-      hexVal_hexDigit _ (by omega)
-    have hn : (c / 0x1000 % 16) * 0x1000 + (c / 0x100 % 16) * 0x100 +
-        (c / 0x10 % 16) * 0x10 + c % 16 = c := by omega
-    have hg : (c < 0x20 ∧ c ≠ 0x08 ∧ c ≠ 0x09 ∧ c ≠ 0x0A ∧ c ≠ 0x0C ∧ c ≠ 0x0D) ∨
-        (0xD800 ≤ c ∧ c ≤ 0xDFFF) := by
-      rcases hu with hu | hu
-      · left
-        refine ⟨hu, ?_, ?_, ?_, ?_, ?_⟩ <;> omega
-      · right; exact hu
-    show parseStringChars ('\\' :: 'u' :: hexDigit (c / 0x1000 % 16) ::
-        hexDigit (c / 0x100 % 16) :: hexDigit (c / 0x10 % 16) :: hexDigit (c % 16) :: rest) =
-      some (c :: cs, r)
-    simp [parseStringChars, h1, h2, h3, h4, hn, hg, h]
-  · rename_i hraw
-    have hnc : ¬ c < 0x20 := fun hlt => hraw (Or.inl hlt)
-    have hnsur : ¬ (0xD800 ≤ c ∧ c ≤ 0xDFFF) := fun hsur => hraw (Or.inr hsur)
-    have hvalid : c.isValidChar := by
-      rcases Nat.lt_or_ge c 0xD800 with hlt | hge
-      · exact Or.inl hlt
-      · exact Or.inr ⟨by omega, hc⟩
-    have htoNat : (Char.ofNat c).toNat = c := Char.toNat_ofNat_isValid hvalid
-    have hq : Char.ofNat c ≠ '"' := by
-      intro heq
-      rw [← Char.toNat_inj] at heq
-      rw [htoNat] at heq
-      simp at heq
-      omega
-    have hb : Char.ofNat c ≠ '\\' := by
-      intro heq
-      rw [← Char.toNat_inj] at heq
-      rw [htoNat] at heq
-      simp at heq
-      omega
-    show parseStringChars (Char.ofNat c :: rest) = some (c :: cs, r)
-    simp [parseStringChars, htoNat, hb, hnc, h]
+theorem Char.toNat_ne_of_ne {c d : Char} (h : c ≠ d) : c.toNat ≠ d.toNat :=
+  fun he => h (Char.toNat_inj.mp he)
 
-theorem parseStringChars_escapeChars (s : JStr) (hs : JStr.WF s) (rest : List Char) :
+theorem parseStringChars_escapeChar (c : Char) (rest : List Char)
+    (cs : List Char) (r : List Char) (h : parseStringChars rest = some (cs, r)) :
+    parseStringChars (escapeChar c ++ rest) = some (c :: cs, r) := by
+  unfold escapeChar
+  by_cases hq : c = '"'
+  · rw [ite_eq_left hq]; subst hq
+    show parseStringChars ('\\' :: '"' :: rest) = some ('"' :: cs, r)
+    simp [parseStringChars, h]
+  rw [ite_eq_right hq]
+  by_cases hb : c = '\\'
+  · rw [ite_eq_left hb]; subst hb
+    show parseStringChars ('\\' :: '\\' :: rest) = some ('\\' :: cs, r)
+    simp [parseStringChars, h]
+  rw [ite_eq_right hb]
+  by_cases h8 : c = '\x08'
+  · rw [ite_eq_left h8]; subst h8
+    show parseStringChars ('\\' :: 'b' :: rest) = some ('\x08' :: cs, r)
+    simp [parseStringChars, h]
+  rw [ite_eq_right h8]
+  by_cases h9 : c = '\x09'
+  · rw [ite_eq_left h9]; subst h9
+    show parseStringChars ('\\' :: 't' :: rest) = some ('\x09' :: cs, r)
+    simp [parseStringChars, h]
+  rw [ite_eq_right h9]
+  by_cases ha : c = '\x0A'
+  · rw [ite_eq_left ha]; subst ha
+    show parseStringChars ('\\' :: 'n' :: rest) = some ('\x0A' :: cs, r)
+    simp [parseStringChars, h]
+  rw [ite_eq_right ha]
+  by_cases hf : c = '\x0C'
+  · rw [ite_eq_left hf]; subst hf
+    show parseStringChars ('\\' :: 'f' :: rest) = some ('\x0C' :: cs, r)
+    simp [parseStringChars, h]
+  rw [ite_eq_right hf]
+  by_cases hd : c = '\x0D'
+  · rw [ite_eq_left hd]; subst hd
+    show parseStringChars ('\\' :: 'r' :: rest) = some ('\x0D' :: cs, r)
+    simp [parseStringChars, h]
+  rw [ite_eq_right hd]
+  by_cases hu : c.toNat < 0x20
+  · rw [ite_eq_left hu]
+    have h1 : hexVal? (hexDigit (c.toNat / 16 % 16)) = some (c.toNat / 16 % 16) :=
+      hexVal_hexDigit _ (by omega)
+    have h2 : hexVal? (hexDigit (c.toNat % 16)) = some (c.toNat % 16) :=
+      hexVal_hexDigit _ (by omega)
+    have hn : (c.toNat / 16 % 16) * 0x10 + c.toNat % 16 = c.toNat := by omega
+    have n8 : c.toNat ≠ 8 := by simpa using Char.toNat_ne_of_ne h8
+    have n9 : c.toNat ≠ 9 := by simpa using Char.toNat_ne_of_ne h9
+    have nA : c.toNat ≠ 10 := by simpa using Char.toNat_ne_of_ne ha
+    have nC : c.toNat ≠ 12 := by simpa using Char.toNat_ne_of_ne hf
+    have nD : c.toNat ≠ 13 := by simpa using Char.toNat_ne_of_ne hd
+    have hg : c.toNat < 0x20 ∧ c.toNat ≠ 8 ∧ c.toNat ≠ 9 ∧
+        c.toNat ≠ 10 ∧ c.toNat ≠ 12 ∧ c.toNat ≠ 13 :=
+      ⟨hu, n8, n9, nA, nC, nD⟩
+    have h0 : hexVal? '0' = some 0 := by decide
+    show parseStringChars ('\\' :: 'u' :: '0' :: '0' ::
+        hexDigit (c.toNat / 16 % 16) :: hexDigit (c.toNat % 16) :: rest) =
+      some (c :: cs, r)
+    simp [parseStringChars, h0, h1, h2, hn, hg, h, Char.ofNat_toNat]
+  · rw [ite_eq_right hu]
+    show parseStringChars (c :: rest) = some (c :: cs, r)
+    simp [parseStringChars, hu, hb, h]
+
+theorem parseStringChars_escapeChars (s : List Char) (rest : List Char) :
     parseStringChars (escapeChars s ++ '"' :: rest) = some (s, rest) := by
   induction s with
   | nil => simp [escapeChars, parseStringChars]
   | cons c cs ih =>
       simp only [escapeChars]
       rw [List.append_assoc]
-      rw [parseStringChars_escapeCp c (hs c (by simp)) (escapeChars cs ++ '"' :: rest) cs rest
-        (ih (fun x hx => hs x (by simp [hx])))]
+      rw [parseStringChars_escapeChar c (escapeChars cs ++ '"' :: rest) cs rest ih]
 
-theorem parseString_encodeString (s : JStr) (hs : JStr.WF s) (rest : List Char) :
+theorem parseString_encodeString (s : JStr) (rest : List Char) :
     parseString (encodeString s ++ rest) = some (s, rest) := by
-  unfold encodeString parseString
-  have h := parseStringChars_escapeChars s hs rest
-  simp [h]
+  have harg : encodeString s ++ rest = '"' :: (escapeChars s.toList ++ '"' :: rest) := by
+    simp [encodeString, List.append_assoc]
+  rw [harg]
+  unfold parseString
+  show (match parseStringChars (escapeChars s.toList ++ '"' :: rest) with
+      | some (cs, r) => some (String.ofList cs, r)
+      | none => none) = some (s, rest)
+  rw [parseStringChars_escapeChars s.toList rest]
+  simp
 
 /-! ## First-character facts -/
 
@@ -622,13 +609,14 @@ theorem parseValue_num (n : Num) (hn : n.WF) (fuel : Nat) (rest : List Char)
             hnl.2.2.2.2.1 hnl.2.2.2.2.2.1 hnl.2.2.2.2.2.2.1 hd0, ← harg]
           rw [parseNum_chars (.dec false first restd en em) hn rest hctx]
 
-theorem parseValue_str (s : JStr) (hs : JStr.WF s) (fuel : Nat) (rest : List Char) :
+theorem parseValue_str (s : JStr) (fuel : Nat) (rest : List Char) :
     parseValue (fuel + 1) (encodeString s ++ rest) = some (.str s, rest) := by
-  have harg : encodeString s ++ rest = '"' :: (escapeChars s ++ '"' :: rest) := by
+  have harg : encodeString s ++ rest = '"' :: (escapeChars s.toList ++ '"' :: rest) := by
     simp [encodeString, List.append_assoc]
   rw [harg, parseValue.eq_8]
-  have h : parseString ('"' :: (escapeChars s ++ '"' :: rest)) = some (s, rest) := by
-    simpa [encodeString] using parseString_encodeString s hs rest
+  have h : parseString ('"' :: (escapeChars s.toList ++ '"' :: rest)) = some (s, rest) := by
+    have := parseString_encodeString s rest
+    simpa [encodeString, List.append_assoc] using this
   rw [h]
 
 theorem parseValue_null (fuel : Nat) (rest : List Char) :

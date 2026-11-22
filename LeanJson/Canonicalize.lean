@@ -12,9 +12,10 @@
   This front-end is deliberately thin and is not part of the machine-checked
   development: its result is re-validated with the verified `wfB` predicate, so
   whatever it returns is guaranteed to be the canonical rendering of a
-  well-formed value.  Numeric normalisation, escape minimisation, surrogate
-  handling and member re-ordering follow the specification and are exercised
-  by the test suite in `LeanJson.Tests`.
+  well-formed value.  Numeric normalisation, escape minimisation, UTF-16
+  surrogate-pair combination and member re-ordering follow the specification
+  and are exercised by the test suite in `LeanJson.Tests`.  Lone-surrogate
+  escapes are rejected, since Lean `String`s cannot represent them.
 
   Duplicate member names are resolved by keeping the *last* occurrence, the
   usual convention for JSON objects.
@@ -56,8 +57,9 @@ def parseHex4 : List Char → Option (Nat × List Char)
 /-! ## Strings -/
 
 /-- Parse an arbitrary JSON string (after the opening quote), decoding escapes
-and combining UTF-16 surrogate pairs while preserving lone surrogates. -/
-def parseGStringChars : Nat → List Char → Option (JStr × List Char)
+and combining UTF-16 surrogate pairs.  Lone surrogates are rejected because
+Lean `String`s cannot represent them. -/
+def parseGStringChars : Nat → List Char → Option (List Char × List Char)
   | 0, _ => none
   | fuel + 1, cs =>
       match cs with
@@ -65,35 +67,35 @@ def parseGStringChars : Nat → List Char → Option (JStr × List Char)
       | '"' :: rest => some ([], rest)
       | '\\' :: '"' :: rest =>
           match parseGStringChars fuel rest with
-          | some (s, r) => some (0x22 :: s, r)
+          | some (s, r) => some ('"' :: s, r)
           | none => none
       | '\\' :: '\\' :: rest =>
           match parseGStringChars fuel rest with
-          | some (s, r) => some (0x5C :: s, r)
+          | some (s, r) => some ('\\' :: s, r)
           | none => none
       | '\\' :: '/' :: rest =>
           match parseGStringChars fuel rest with
-          | some (s, r) => some (0x2F :: s, r)
+          | some (s, r) => some ('/' :: s, r)
           | none => none
       | '\\' :: 'b' :: rest =>
           match parseGStringChars fuel rest with
-          | some (s, r) => some (0x08 :: s, r)
+          | some (s, r) => some ('\x08' :: s, r)
           | none => none
       | '\\' :: 'f' :: rest =>
           match parseGStringChars fuel rest with
-          | some (s, r) => some (0x0C :: s, r)
+          | some (s, r) => some ('\x0C' :: s, r)
           | none => none
       | '\\' :: 'n' :: rest =>
           match parseGStringChars fuel rest with
-          | some (s, r) => some (0x0A :: s, r)
+          | some (s, r) => some ('\x0A' :: s, r)
           | none => none
       | '\\' :: 'r' :: rest =>
           match parseGStringChars fuel rest with
-          | some (s, r) => some (0x0D :: s, r)
+          | some (s, r) => some ('\x0D' :: s, r)
           | none => none
       | '\\' :: 't' :: rest =>
           match parseGStringChars fuel rest with
-          | some (s, r) => some (0x09 :: s, r)
+          | some (s, r) => some ('\x09' :: s, r)
           | none => none
       | '\\' :: 'u' :: rest =>
           match parseHex4 rest with
@@ -107,20 +109,17 @@ def parseGStringChars : Nat → List Char → Option (JStr × List Char)
                         if 0xDC00 ≤ m ∧ m ≤ 0xDFFF then
                           match parseGStringChars fuel rest''' with
                           | some (s, r) =>
-                              some ((0x10000 + ((n - 0xD800) * 0x400 + (m - 0xDC00))) :: s, r)
+                              some (Char.ofNat (0x10000 + ((n - 0xD800) * 0x400 + (m - 0xDC00))) :: s, r)
                           | none => none
                         else
-                          match parseGStringChars fuel rest' with
-                          | some (s, r) => some (n :: s, r)
-                          | none => none
+                          none
                     | none => none
-                | _ =>
-                    match parseGStringChars fuel rest' with
-                    | some (s, r) => some (n :: s, r)
-                    | none => none
+                | _ => none
+              else if 0xDC00 ≤ n ∧ n ≤ 0xDFFF then
+                none
               else
                 match parseGStringChars fuel rest' with
-                | some (s, r) => some (n :: s, r)
+                | some (s, r) => some (Char.ofNat n :: s, r)
                 | none => none
       | '\\' :: _ => none
       | c :: rest =>
@@ -128,14 +127,14 @@ def parseGStringChars : Nat → List Char → Option (JStr × List Char)
             none
           else
             match parseGStringChars fuel rest with
-            | some (s, r) => some (c.toNat :: s, r)
+            | some (s, r) => some (c :: s, r)
             | none => none
 
 /-- Parse an arbitrary JSON string literal. -/
 def parseGString (fuel : Nat) : List Char → Option (JStr × List Char)
   | '"' :: rest =>
       match parseGStringChars fuel rest with
-      | some (s, r) => some (s, r)
+      | some (s, r) => some (String.ofList s, r)
       | none => none
   | _ => none
 
@@ -259,7 +258,7 @@ def dedupKVs : List KV → List KV
 /-- Insert a member into a key-sorted list. -/
 def insertKV (m : KV) : List KV → List KV
   | [] => [m]
-  | n :: ns => if strLtGo m.key n.key then m :: n :: ns else n :: insertKV m ns
+  | n :: ns => if strLtGo m.key.toList n.key.toList then m :: n :: ns else n :: insertKV m ns
 
 def sortKVs (kvs : List KV) : List KV :=
   kvs.foldr (fun m acc => insertKV m acc) []

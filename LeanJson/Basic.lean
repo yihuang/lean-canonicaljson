@@ -16,14 +16,13 @@
     satisfy the previous point), a capital ``E``, no plus sign and no
     insignificant leading zeroes in the exponent;
   * strings in minimal-length UTF-8, using the two-character escapes
-    ``\b \t \n \f \r \" \\`` where possible, six-character uppercase
-    ``\u00xx`` escapes for the remaining C0 controls, and ``\uDxxx`` escapes
-    for lone surrogates; every other code point is emitted raw.
+    ``\b \t \n \f \r \" \\`` where possible and six-character uppercase
+    ``\u00xx`` escapes for the remaining C0 controls; every other code point
+    is emitted raw.
 
-  Because lone surrogates must survive canonicalisation (they are escaped
-  rather than dropped), strings are sequences of Unicode code points
-  (`JStr = List Nat`) rather than Lean `String`s, which cannot represent
-  surrogate code points.
+  Strings are native Lean `String`s.  The one deviation from the specification
+  is that lone surrogates (`U+D800`–`U+DFFF`) are unsupported: `String` cannot
+  represent them, so the parser rejects such escapes.
 
   The parser (see `LeanJson.Parser`) accepts exactly the texts produced by the
   renderer, so `render` and `parse` form a bijection between well-formed `Json`
@@ -33,55 +32,21 @@ import Init
 
 namespace LeanJson
 
-/-- Every Lean `Char` is a Unicode scalar value, hence below `U+110000`. -/
-theorem Char.toNat_lt (c : Char) : c.toNat < 0x110000 := by
-  have h := c.valid
-  simp only [UInt32.isValidChar, Nat.isValidChar] at h
-  show c.val.toNat < 0x110000
-  omega
-
 /-! ## Code points and strings -/
 
-/-- A string is a sequence of Unicode code points.  Surrogates (`0xD800` to
-`0xDFFF`) are representable so that lone surrogates in JSON `\u` escapes can be
-preserved faithfully. -/
-abbrev JStr := List Nat
+/-- JSON strings are Lean `String`s.  Lean strings are sequences of Unicode
+scalar values, so they cannot contain lone surrogates. -/
+abbrev JStr := String
 
 namespace JStr
 
-/-- Well-formed strings: every code point is at most `U+10FFFF`.  Surrogates
-are allowed; they are always escaped by the renderer. -/
-def WF (s : JStr) : Prop := ∀ c ∈ s, c < 0x110000
+/-- Identity (kept so that native and internal string types read the same). -/
+def ofString (s : String) : JStr := s
 
-theorem WF.nil : WF [] := by simp [WF]
-
-theorem WF.cons {c : Nat} {s : JStr} (hc : c < 0x110000) (hs : WF s) : WF (c :: s) := by
-  intro x hx
-  rcases List.mem_cons.1 hx with rfl | hx
-  · exact hc
-  · exact hs x hx
-
-/-- Computable well-formedness check for code-point sequences. -/
-def wfB (s : JStr) : Bool := s.all (fun c => decide (c < 0x110000))
-
-/-- Decode a Lean `String` into a code-point sequence. -/
-def ofString (s : String) : JStr := s.toList.map Char.toNat
-
-theorem ofString_wf (s : String) : WF (ofString s) := by
-  intro c hc
-  simp only [ofString, List.mem_map] at hc
-  obtain ⟨ch, -, rfl⟩ := hc
-  exact Char.toNat_lt ch
-
-/-- Encode a code-point sequence as a Lean `String`.  Code points that Lean
-cannot represent (surrogates) become `U+0000`; use this only on strings known
-to contain no lone surrogates. -/
-def toString (s : JStr) : String := String.ofList (s.map Char.ofNat)
+/-- Identity (kept so that native and internal string types read the same). -/
+def toString (s : JStr) : String := s
 
 end JStr
-
-/-- Code points in the UTF-16 surrogate range. -/
-def isSurrogate (c : Nat) : Bool := decide (0xD800 ≤ c ∧ c ≤ 0xDFFF)
 
 /-- `Char.ofNat` round-trips on valid Unicode scalar values. -/
 theorem Char.toNat_ofNat_isValid {n : Nat} (h : n.isValidChar) : (Char.ofNat n).toNat = n := by
@@ -346,27 +311,27 @@ end Num
 
 /-! ## Canonical string escaping -/
 
-/-- The canonical escape of one code point. -/
-def escapeCp (c : Nat) : List Char :=
-  if c = 0x22 then ['\\', '"']
-  else if c = 0x5C then ['\\', '\\']
-  else if c = 0x08 then ['\\', 'b']
-  else if c = 0x09 then ['\\', 't']
-  else if c = 0x0A then ['\\', 'n']
-  else if c = 0x0C then ['\\', 'f']
-  else if c = 0x0D then ['\\', 'r']
-  else if c < 0x20 ∨ (0xD800 ≤ c ∧ c ≤ 0xDFFF) then
-    ['\\', 'u', hexDigit (c / 0x1000 % 16), hexDigit (c / 0x100 % 16),
-      hexDigit (c / 0x10 % 16), hexDigit (c % 16)]
-  else [Char.ofNat c]
+/-- The canonical escape of one character.  JSON strings are Lean `String`s,
+so there are no lone surrogates to escape. -/
+def escapeChar (c : Char) : List Char :=
+  if c = '"' then ['\\', '"']
+  else if c = '\\' then ['\\', '\\']
+  else if c = '\x08' then ['\\', 'b']
+  else if c = '\x09' then ['\\', 't']
+  else if c = '\x0A' then ['\\', 'n']
+  else if c = '\x0C' then ['\\', 'f']
+  else if c = '\x0D' then ['\\', 'r']
+  else if c.toNat < 0x20 then
+    ['\\', 'u', '0', '0', hexDigit (c.toNat / 16 % 16), hexDigit (c.toNat % 16)]
+  else [c]
 
-/-- Canonical escaping of a sequence of code points. -/
-def escapeChars : JStr → List Char
+/-- Canonical escaping of a sequence of characters. -/
+def escapeChars : List Char → List Char
   | [] => []
-  | c :: cs => escapeCp c ++ escapeChars cs
+  | c :: cs => escapeChar c ++ escapeChars cs
 
 /-- Canonical encoding of a JSON string (including the surrounding quotes). -/
-def encodeString (s : JStr) : List Char := '"' :: (escapeChars s ++ ['"'])
+def encodeString (s : JStr) : List Char := '"' :: (escapeChars s.toList ++ ['"'])
 
 /-! ## Canonical object key order
 
@@ -375,48 +340,48 @@ lexicographically by Unicode code point, exactly as the specification requires.
 The order is a strict total order, so the canonical arrangement is unique. -/
 
 /-- Lexicographic comparison of code-point sequences. -/
-def strLtGo : List Nat → List Nat → Bool
+def strLtGo : List Char → List Char → Bool
   | [], [] => false
   | [], _ :: _ => true
   | _ :: _, [] => false
   | a :: as, b :: bs =>
-      if a < b then true
-      else if b < a then false
+      if a.toNat < b.toNat then true
+      else if b.toNat < a.toNat then false
       else strLtGo as bs
 
-theorem strLtGo_irrefl : ∀ (l : List Nat), strLtGo l l = false := by
+theorem strLtGo_irrefl : ∀ (l : List Char), strLtGo l l = false := by
   intro l
   induction l with
   | nil => rfl
   | cons a as ih =>
       simp only [strLtGo]
-      rw [ite_eq_right (show ¬ a < a by omega)]
-      rw [ite_eq_right (show ¬ a < a by omega)]
+      rw [ite_eq_right (show ¬ a.toNat < a.toNat by omega)]
+      rw [ite_eq_right (show ¬ a.toNat < a.toNat by omega)]
       exact ih
 
 /-- Characterisation of the head comparison. -/
-theorem strLtGo_cons_iff (a b : Nat) (as bs : List Nat) :
+theorem strLtGo_cons_iff (a b : Char) (as bs : List Char) :
     strLtGo (a :: as) (b :: bs) = true ↔
-      a < b ∨ (a = b ∧ strLtGo as bs = true) := by
+      a.toNat < b.toNat ∨ (a = b ∧ strLtGo as bs = true) := by
   simp only [strLtGo]
-  by_cases h1 : a < b
+  by_cases h1 : a.toNat < b.toNat
   · rw [ite_eq_left h1]
     exact ⟨fun _ => Or.inl h1, fun _ => rfl⟩
   · rw [ite_eq_right h1]
-    by_cases h2 : b < a
+    by_cases h2 : b.toNat < a.toNat
     · rw [ite_eq_left h2]
       exact ⟨fun h => absurd h (by simp), fun h => by
         rcases h with h | ⟨he, _⟩
         · omega
-        · omega⟩
+        · subst he; omega⟩
     · rw [ite_eq_right h2]
-      exact ⟨fun h => Or.inr ⟨by omega, h⟩, fun h => by
+      exact ⟨fun h => Or.inr ⟨Char.toNat_inj.mp (by omega), h⟩, fun h => by
         rcases h with h | ⟨he, h⟩
         · omega
         · exact h⟩
 
 /-- The order is total on distinct sequences. -/
-theorem strLtGo_total : ∀ (a b : List Nat), a ≠ b →
+theorem strLtGo_total : ∀ (a b : List Char), a ≠ b →
     strLtGo a b = true ∨ strLtGo b a = true := by
   intro a
   induction a with
@@ -430,20 +395,21 @@ theorem strLtGo_total : ∀ (a b : List Nat), a ≠ b →
       cases b with
       | nil => exact Or.inr rfl
       | cons b bs =>
-          by_cases h1 : a < b
+          by_cases h1 : a.toNat < b.toNat
           · exact Or.inl ((strLtGo_cons_iff _ _ _ _).2 (Or.inl h1))
-          · by_cases h2 : b < a
+          · by_cases h2 : b.toNat < a.toNat
             · exact Or.inr ((strLtGo_cons_iff _ _ _ _).2 (Or.inl h2))
-            · have he : a = b := by omega
+            · have he : a = b := Char.toNat_inj.mp (by omega)
               have hne' : as ≠ bs := by
                 intro h
                 exact hne (by rw [h, he])
               rcases iha bs hne' with h | h
               · exact Or.inl ((strLtGo_cons_iff _ _ _ _).2 (Or.inr ⟨he, h⟩))
-              · exact Or.inr ((strLtGo_cons_iff _ _ _ _).2 (Or.inr ⟨by omega, h⟩))
+              · exact Or.inr ((strLtGo_cons_iff _ _ _ _).2
+                  (Or.inr ⟨Char.toNat_inj.mp (by omega), h⟩))
 
 /-- The order is transitive. -/
-theorem strLtGo_trans : ∀ (a b c : List Nat),
+theorem strLtGo_trans : ∀ (a b c : List Char),
     strLtGo a b = true → strLtGo b c = true → strLtGo a c = true := by
   intro a b c hab hbc
   match a, b, c with
@@ -457,15 +423,17 @@ theorem strLtGo_trans : ∀ (a b c : List Nat),
       rcases hab with hab | ⟨habe, hab⟩
       · rcases hbc with hbc | ⟨hbce, hbc⟩
         · exact Or.inl (by omega)
+        · subst hbce; exact Or.inl (by omega)
+      · subst habe
+        rcases hbc with hbc | ⟨hbce, hbc⟩
         · exact Or.inl (by omega)
-      · rcases hbc with hbc | ⟨hbce, hbc⟩
-        · exact Or.inl (by omega)
-        · exact Or.inr ⟨by omega, strLtGo_trans as bs cs hab hbc⟩
+        · exact Or.inr ⟨hbce, strLtGo_trans as bs cs hab hbc⟩
 
 /-- Code-point lexicographic "less than" on strings. -/
-def StrLt (a b : JStr) : Prop := strLtGo a b = true
+def StrLt (a b : JStr) : Prop := strLtGo a.toList b.toList = true
 
-theorem strLtGo_self (a : JStr) : strLtGo a a = false := strLtGo_irrefl a
+theorem strLtGo_self (a : JStr) : strLtGo a.toList a.toList = false :=
+  strLtGo_irrefl a.toList
 
 theorem StrLt.irrefl (a : JStr) : ¬ StrLt a a := by
   unfold StrLt
@@ -473,10 +441,12 @@ theorem StrLt.irrefl (a : JStr) : ¬ StrLt a a := by
   simp
 
 theorem StrLt.trans {a b c : JStr} (h1 : StrLt a b) (h2 : StrLt b c) : StrLt a c :=
-  strLtGo_trans a b c h1 h2
+  strLtGo_trans a.toList b.toList c.toList h1 h2
 
-theorem StrLt.total {a b : JStr} (h : a ≠ b) : StrLt a b ∨ StrLt b a :=
-  strLtGo_total a b h
+theorem StrLt.total {a b : JStr} (h : a ≠ b) : StrLt a b ∨ StrLt b a := by
+  apply strLtGo_total
+  intro heq
+  exact h (String.toList_inj.mp heq)
 
 /-- A list of strings whose elements are strictly increasing in code-point
 order (in particular, no repetitions). -/
@@ -525,7 +495,7 @@ theorem SortedStrings.nodup : ∀ (l : List JStr), SortedStrings l → l.Nodup :
 def sortedStringsB : List JStr → Bool
   | [] => true
   | [_] => true
-  | a :: b :: rest => strLtGo a b && sortedStringsB (b :: rest)
+  | a :: b :: rest => strLtGo a.toList b.toList && sortedStringsB (b :: rest)
 
 theorem sortedStringsB_iff : ∀ (ls : List JStr), sortedStringsB ls = true ↔ SortedStrings ls := by
   intro ls
@@ -604,7 +574,7 @@ mutual
   def wfB : Json → Bool
     | .null | .bool _ => true
     | .num n => n.wfB
-    | .str s => JStr.wfB s
+    | .str _ => true
     | .arr xs => wfList xs
     | .obj kvs => sortedKeysB kvs && wfKVs kvs
   termination_by j => sizeOf j
@@ -621,9 +591,9 @@ mutual
     all_goals simp_wf
     all_goals omega
 
-  /-- `wfB` on a single member (key and value). -/
+  /-- `wfB` on a single member value. -/
   def wfKV : KV → Bool
-    | .mk k v => JStr.wfB k && wfB v
+    | .mk _ v => wfB v
   termination_by m => sizeOf m
   decreasing_by
     all_goals simp_wf
@@ -640,17 +610,16 @@ mutual
 end
 
 /-- Well-formedness (canonical form): every number is a canonical number,
-every string and key consists of valid code points, object keys are strictly
-increasing at every level, and every member value is well formed. -/
+object keys are strictly increasing at every level (which also makes them
+unique), and every member value is well formed. -/
 def Json.WF : Json → Prop
   | .null => True
   | .bool _ => True
   | .num n => n.WF
-  | .str s => JStr.WF s
+  | .str _ => True
   | .arr xs => ∀ x ∈ xs, Json.WF x
   | .obj kvs =>
-      SortedKeys kvs ∧ (∀ m ∈ kvs, JStr.WF (KV.key m)) ∧
-        (∀ m ∈ kvs, Json.WF (KV.value m))
+      SortedKeys kvs ∧ (∀ m ∈ kvs, Json.WF (KV.value m))
 termination_by j => sizeOf j
 decreasing_by
   all_goals simp_wf

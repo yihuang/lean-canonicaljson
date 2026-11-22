@@ -93,10 +93,10 @@ def num (n : Num) (hn : n.WF) : Canon := ⟨.num n, by simpa [Json.WF] using hn�
 /-- An integer value (Lean's `Int` is arbitrary precision and has no `-0`). -/
 def int (n : Int) : Canon := ⟨.num (.int n), by simp [Json.WF, Num.WF]⟩
 
-def str (s : JStr) (hs : JStr.WF s) : Canon := ⟨.str s, by simpa [Json.WF] using hs⟩
+def str (s : JStr) : Canon := ⟨.str s, by simp [Json.WF]⟩
 
-/-- A string from a Lean `String` (which contains no lone surrogates). -/
-def ofString (s : String) : Canon := str (JStr.ofString s) (JStr.ofString_wf s)
+/-- A string value (Lean `String`). -/
+def ofString (s : String) : Canon := str s
 
 def arr (xs : List Canon) : Canon :=
   ⟨.arr (xs.map Canon.val), by
@@ -107,27 +107,20 @@ def arr (xs : List Canon) : Canon :=
 
 /-- Build an object whose members are given in strictly increasing key order.
 The proof argument is the canonical-order guarantee. -/
-def obj (kvs : List (JStr × Canon)) (hk : ∀ p ∈ kvs, JStr.WF p.1)
-    (hs : SortedStrings (kvs.map Prod.fst)) : Canon :=
+def obj (kvs : List (JStr × Canon)) (hs : SortedStrings (kvs.map Prod.fst)) : Canon :=
   ⟨.obj (kvs.map fun m => KV.mk m.1 m.2.val), by
     simp only [Json.WF]
-    refine ⟨?_, ?_, ?_⟩
+    refine ⟨?_, ?_⟩
     · simpa [SortedKeys, memberKeys, List.map_map, KV.key, Function.comp_def] using hs
-    · intro m hm
-      obtain ⟨⟨k, c⟩, hmem, rfl⟩ := List.mem_map.1 hm
-      exact hk (k, c) hmem
     · intro m hm
       obtain ⟨⟨k, c⟩, -, rfl⟩ := List.mem_map.1 hm
       exact c.wf⟩
 
 /-- Build an object from members in arbitrary order, checking (and requiring)
-canonical key order and valid key code points. -/
+canonical key order. -/
 def obj? (kvs : List (JStr × Canon)) : Option Canon :=
-  if h : sortedStringsB (kvs.map Prod.fst) = true ∧
-      kvs.all (fun p => JStr.wfB p.1) = true then
-    some (obj kvs
-      (fun p hp => JStr.wfB_iff p.1 |>.1 (List.all_eq_true.1 h.2 p hp))
-      ((sortedStringsB_iff _).1 h.1))
+  if h : sortedStringsB (kvs.map Prod.fst) = true then
+    some (obj kvs ((sortedStringsB_iff _).1 h))
   else
     none
 

@@ -43,7 +43,7 @@ def escape(s):
         elif c == 0x0A:  out.append('\\n')
         elif c == 0x0C:  out.append('\\f')
         elif c == 0x0D:  out.append('\\r')
-        elif c < 0x20 or 0xD800 <= c <= 0xDFFF:
+        elif c < 0x20:
             out.append('\\u%04X' % c)
         else:
             out.append(chr(c))
@@ -86,7 +86,7 @@ def canon(v):
 # ------------------------------------------------- random JSON text and value
 WS = ['', '', ' ', '\n', '\t', '\r\n', '  ', ' \n ']
 CHARS = ['a', 'Z', '"', '\\', '/', '\n', '\t', '\r', '\x00', '\x1b', 'é', 'ж',
-         '😃', '𝄞', '\ud800', '\udfff', '\u007f', '0', ' ']
+         '😃', '𝄞', '\u007f', '0', ' ']
 
 
 def gen_number():
@@ -109,8 +109,6 @@ def gen_escape(c):
         v = cp - 0x10000
         opts.append('\\u%04X\\u%04X' % (0xD800 + (v >> 10), 0xDC00 + (v & 0x3FF)))
         opts.append(chr(cp))
-    elif 0xD800 <= cp <= 0xDFFF:
-        opts.append('\\u%04x' % cp)
     elif c in '"\\':
         opts.append('\\"' if c == '"' else '\\\\')
     elif cp < 0x20:

@@ -9,50 +9,25 @@ import LeanJson.Basic
 
 namespace LeanJson
 
-namespace JStr
-
-theorem wfB_iff (s : JStr) : wfB s = true ↔ WF s := by
-  unfold wfB WF
-  rw [List.all_eq_true]
-  constructor
-  · intro h c hc
-    simpa using h c hc
-  · intro h c hc
-    simp [h c hc]
-
-end JStr
-
 theorem Num.wfB_iff (n : Num) : n.wfB = true ↔ n.WF := by
   unfold wfB
   exact decide_eq_true_iff
 
 theorem wfB_iff : ∀ j : Json, wfB j = true ↔ j.WF :=
   Json.rec (motive_1 := fun j => wfB j = true ↔ j.WF)
-    (motive_2 := fun m => wfKV m = true ↔ JStr.WF (KV.key m) ∧ (KV.value m).WF)
+    (motive_2 := fun m => wfKV m = true ↔ (KV.value m).WF)
     (motive_3 := fun xs => wfList xs = true ↔ ∀ x ∈ xs, x.WF)
-    (motive_4 := fun kvs => wfKVs kvs = true ↔
-      ∀ m ∈ kvs, JStr.WF (KV.key m) ∧ (KV.value m).WF)
+    (motive_4 := fun kvs => wfKVs kvs = true ↔ ∀ m ∈ kvs, (KV.value m).WF)
     (by simp [wfB, Json.WF])
     (by intro b; cases b <;> simp [wfB, Json.WF])
     (by intro n; simp [wfB, Json.WF, Num.wfB_iff])
-    (by intro s; simp [wfB, Json.WF, JStr.wfB_iff])
+    (by intro s; simp [wfB, Json.WF])
     (by intro xs ih; simpa [wfB, Json.WF] using ih)
     (by
       intro kvs ih
       simp only [wfB, Json.WF, Bool.and_eq_true, sortedKeysB_iff]
-      constructor
-      · rintro ⟨h1, h2⟩
-        exact ⟨h1, fun m hm => (ih.1 h2 m hm).1, fun m hm => (ih.1 h2 m hm).2⟩
-      · rintro ⟨h1, h2, h3⟩
-        exact ⟨h1, ih.2 (fun m hm => ⟨h2 m hm, h3 m hm⟩)⟩)
-    (by
-      intro k v ih
-      simp only [wfKV, KV.key, KV.value, Bool.and_eq_true]
-      constructor
-      · rintro ⟨hk, hv⟩
-        exact ⟨(JStr.wfB_iff k).1 hk, ih.1 hv⟩
-      · rintro ⟨hk, hv⟩
-        exact ⟨(JStr.wfB_iff k).2 hk, ih.2 hv⟩)
+      exact ⟨fun ⟨h1, h2⟩ => ⟨h1, ih.1 h2⟩, fun ⟨h1, h2⟩ => ⟨h1, ih.2 h2⟩⟩)
+    (by intro k v ih; simpa [wfKV, KV.value] using ih)
     (by simp [wfList])
     (by
       intro head tail ihHead ihTail

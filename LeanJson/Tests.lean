@@ -12,7 +12,7 @@ open LeanJson
 /-- The example from the specification (already in canonical form). -/
 def specExample : String :=
   "{\"-0\":0,\"-1\":-1,\"0.1\":1.0E-1,\"1\":1,\"10.1\":1.01E1,\"emoji\":\"😃\"," ++
-  "\"escape\":\"\\u001B\",\"lone surrogate\":\"\\uDEAD\",\"whitespace\":\" \\t\\n\\r\"}"
+  "\"escape\":\"\\u001B\",\"whitespace\":\" \\t\\n\\r\"}"
 
 -- The canonical text is accepted and reproduced exactly.
 #guard (parse specExample).map Json.render = some specExample
@@ -23,7 +23,7 @@ def specExample : String :=
 def specExampleInput : String :=
   " { \"whitespace\" : \" \\u0009\\u000a\\u000d\" ,\n" ++
   "   \"escape\" : \"\\u001b\" , \"emoji\" : \"\\uD83D\\uDE03\" ,\n" ++
-  "   \"lone surrogate\" : \"\\udEaD\" , \"10.1\" : 10.10 , \"1\" : 1.0 ,\n" ++
+  "   \"10.1\" : 10.10 , \"1\" : 1.0 ,\n" ++
   "   \"0.1\" : 0.10 , \"-1\" : -1.000 , \"-0\" : -0.0 } "
 
 #guard canonicalize specExampleInput = some specExample
@@ -82,8 +82,10 @@ def specExampleInput : String :=
 #guard canonicalize "\"\\u0041\\u00e9\"" = some "\"Aé\""
 #guard canonicalize "\"\\/\"" = some "\"/\""
 #guard canonicalize "\"\\uD83D\\uDE03\"" = some "\"😃\""
-#guard canonicalize "\"\\uDEAD\"" = some "\"\\uDEAD\""
-#guard canonicalize "\"\\ud800\"" = some "\"\\uD800\""
+-- lone surrogates are not representable in `String`: rejected
+#guard canonicalize "\"\\uDEAD\"" = none
+#guard canonicalize "\"\\ud800\"" = none
+#guard canonicalize "\"\\udc00\"" = none
 #guard canonicalize "\"𝄞\"" = some "\"𝄞\""
 
 /-! ### Objects -/
@@ -112,6 +114,10 @@ is the front-end for arbitrary input. -/
 #guard (parse "{\"a\":1,\"a\":2}").isNone
 #guard (parse "\"\\u0041\"").isNone
 #guard (parse "\"\\u0008\"").isNone
+#guard (parse "\"\\uDEAD\"").isNone
+#guard (parse "\"\\uD800\"").isNone
+#guard (parse "\"\\uD83D\\uDE03\"").isNone
+#guard (parse "\"😃\"").map Json.render = some "\"😃\""
 #guard (parse "1.0E0").isNone
 #guard (parse "01").isNone
 
@@ -126,4 +132,4 @@ def checks (inputs : List String) : Bool :=
 #guard checks
   ["[1,2,3]", "{\"z\":null,\"a\":[true,false]}", "\" \\t\\n\\r \"",
    "0.0001", "-123.456e-7", "{\"k\":[{\"x\":1.5},{}]}",
-   "\"\\uD800\\uDC00\"", "[[[[[]]]]]"]
+   "[[[[[]]]]]"]

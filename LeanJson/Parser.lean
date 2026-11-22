@@ -115,46 +115,46 @@ def parseNum : List Char → Option (Num × List Char)
 
 /-! ## Strings -/
 
-/-- Parse the contents of a canonical JSON string, after the opening quote. -/
-def parseStringChars : List Char → Option (JStr × List Char)
+/-- Parse the contents of a canonical JSON string, after the opening quote.
+Lone-surrogate escapes are rejected: Lean `String`s cannot represent them. -/
+def parseStringChars : List Char → Option (List Char × List Char)
   | [] => none
   | '"' :: rest => some ([], rest)
   | '\\' :: 'b' :: rest =>
       match parseStringChars rest with
-      | some (cs, r) => some (0x08 :: cs, r)
+      | some (cs, r) => some ('\x08' :: cs, r)
       | none => none
   | '\\' :: 't' :: rest =>
       match parseStringChars rest with
-      | some (cs, r) => some (0x09 :: cs, r)
+      | some (cs, r) => some ('\x09' :: cs, r)
       | none => none
   | '\\' :: 'n' :: rest =>
       match parseStringChars rest with
-      | some (cs, r) => some (0x0A :: cs, r)
+      | some (cs, r) => some ('\x0A' :: cs, r)
       | none => none
   | '\\' :: 'f' :: rest =>
       match parseStringChars rest with
-      | some (cs, r) => some (0x0C :: cs, r)
+      | some (cs, r) => some ('\x0C' :: cs, r)
       | none => none
   | '\\' :: 'r' :: rest =>
       match parseStringChars rest with
-      | some (cs, r) => some (0x0D :: cs, r)
+      | some (cs, r) => some ('\x0D' :: cs, r)
       | none => none
   | '\\' :: '"' :: rest =>
       match parseStringChars rest with
-      | some (cs, r) => some (0x22 :: cs, r)
+      | some (cs, r) => some ('"' :: cs, r)
       | none => none
   | '\\' :: '\\' :: rest =>
       match parseStringChars rest with
-      | some (cs, r) => some (0x5C :: cs, r)
+      | some (cs, r) => some ('\\' :: cs, r)
       | none => none
   | '\\' :: 'u' :: h1 :: h2 :: h3 :: h4 :: rest =>
       match hexVal? h1, hexVal? h2, hexVal? h3, hexVal? h4 with
       | some n1, some n2, some n3, some n4 =>
           let n := n1 * 0x1000 + n2 * 0x100 + n3 * 0x10 + n4
-          if (n < 0x20 ∧ n ≠ 0x08 ∧ n ≠ 0x09 ∧ n ≠ 0x0A ∧ n ≠ 0x0C ∧ n ≠ 0x0D)
-              ∨ (0xD800 ≤ n ∧ n ≤ 0xDFFF) then
+          if n < 0x20 ∧ n ≠ 0x08 ∧ n ≠ 0x09 ∧ n ≠ 0x0A ∧ n ≠ 0x0C ∧ n ≠ 0x0D then
             match parseStringChars rest with
-            | some (cs, r) => some (n :: cs, r)
+            | some (cs, r) => some (Char.ofNat n :: cs, r)
             | none => none
           else
             none
@@ -165,14 +165,14 @@ def parseStringChars : List Char → Option (JStr × List Char)
         none
       else
         match parseStringChars rest with
-        | some (cs, r) => some (c.toNat :: cs, r)
+        | some (cs, r) => some (c :: cs, r)
         | none => none
 
 /-- Parse a complete canonical JSON string literal. -/
 def parseString : List Char → Option (JStr × List Char)
   | '"' :: rest =>
       match parseStringChars rest with
-      | some (cs, r) => some (cs, r)
+      | some (cs, r) => some (String.ofList cs, r)
       | none => none
   | _ => none
 
