@@ -115,6 +115,17 @@ def chars : NatLit → List Char
   | .zero => ['0']
   | .nonzero first rest => digitChars first rest
 
+/-- The digit list of a canonical literal. -/
+def digitList : NatLit → List Digit
+  | .zero => [Digit.zero]
+  | .nonzero first rest => ⟨⟨first.val + 1, by omega⟩⟩ :: rest
+
+/-- The digit list's characters are exactly `chars`. -/
+theorem digitList_chars (l : NatLit) : l.digitList.map Digit.toChar = l.chars := by
+  cases l with
+  | zero => rfl
+  | nonzero first rest => rfl
+
 /-- The represented natural number. -/
 def val : NatLit → Nat
   | .zero => 0
@@ -189,6 +200,22 @@ theorem ofNat_ne_zero (n : Nat) (h : n ≠ 0) : ofNat n ≠ .zero := by
 
 end NatLit
 
+/-- The natural number denoted by a digit list (most significant first). -/
+def digitsValue (ds : List Digit) : Nat :=
+  ds.foldl (fun acc d => acc * 10 + d.toNat) 0
+
+/-- A list of `n` zero digits. -/
+def zerosDigits : Nat → List Digit
+  | 0 => []
+  | n + 1 => Digit.zero :: zerosDigits n
+
+theorem NatLit.digitsValue_digitList (l : NatLit) :
+    digitsValue l.digitList = l.val := by
+  cases l with
+  | zero => rfl
+  | nonzero first rest =>
+      simp [digitsValue, NatLit.digitList, NatLit.val, Digit.toNat]
+
 /-- Uppercase hexadecimal digit for a value in `0..15`. -/
 def hexDigit (n : Nat) : Char :=
   if n < 10 then Char.ofNat (0x30 + n) else Char.ofNat (0x37 + n)
@@ -224,39 +251,45 @@ A canonical number is either an integer or a non-integer:
 
 * an integer is a Lean `Int` (arbitrary precision, and with no `-0`), rendered
   as plain decimal digits, e.g. `0`, `-12`, `100000`;
-* a non-integer is stored in the exact shape of its canonical text: an
-  optional `-`, a single nonzero significand digit, `.`, a nonempty string of
-  significand fractional digits, `E`, an optional `-`, and a canonical natural
-  exponent, e.g. `1.0E-1`, `1.01E1`, `-1.5E0`.
+* a non-integer is a scaled decimal `mantissa / 10 ^ scale` with `scale ≥ 1`
+  and a mantissa that does not end in a zero (so there are no trailing
+  fractional zeros and `0` belongs to the integer branch), e.g. `1.5` is
+  `15 / 10`, `0.05` is `5 / 100`, and `-0.0025` is `-25 / 10000`.
 
-Exponents may be negative and are always present for non-integers (`E0`
-included); integers never carry an exponent. -/
+Rendering inserts the decimal point `scale` digits from the right, padding with
+zeros when needed.  There is no exponential notation. -/
 
 inductive Num where
   /-- An integer.  Lean's `Int` is arbitrary precision and has no `-0`, so
   every `Int` is already in canonical form. -/
   | int (n : Int) : Num
-  /-- A non-integer written as an ordinary decimal: sign, integer part and a
-  nonempty sequence of fractional digits without a trailing zero. -/
-  | dec (neg : Bool) (whole : NatLit) (frac : List Digit) : Num
+  /-- A non-integer as a scaled decimal: `mantissa / 10 ^ scale`.  Canonically
+  `scale ≥ 1` and the mantissa does not end in a zero, which makes the
+  representation unique and puts zero in the integer branch. -/
+  | dec (mantissa : Int) (scale : Nat) : Num
 deriving DecidableEq, Repr
 
 namespace Num
 
-/-- Canonicality of a number.  Integers are canonical by construction.
-
-A non-integer has a nonempty fractional part whose last digit is not zero.
-Together with the `NatLit` invariants this makes the decimal shape unique for
-each value, and it never overlaps the integer branch. -/
+/-- Canonicality of a number.  Integers are canonical by construction. -/
 def WF : Num → Prop
   | .int _ => True
-  | .dec _ _ frac => frac ≠ [] ∧ frac.getLast? ≠ some Digit.zero
+  | .dec m k => k ≠ 0 ∧ m.natAbs % 10 ≠ 0
 
 /-- Sign characters of a number. -/
 def signChars (b : Bool) : List Char := if b then ['-'] else []
 
-/-- Fractional digits. -/
-def fracChars (frac : List Digit) : List Char := frac.map Digit.toChar
+/-- Insert a decimal point `scale` digits from the right, padding with zeros. -/
+def decDigitChars (ds : List Digit) (k : Nat) : List Char :=
+  if k < ds.length then
+    (ds.take (ds.length - k)).map Digit.toChar ++ '.' ::
+      (ds.drop (ds.length - k)).map Digit.toChar
+  else
+    '0' :: '.' :: List.replicate (k - ds.length) '0' ++ ds.map Digit.toChar
+
+/-- Canonical characters of a non-integer (magnitude, no sign). -/
+def decMagChars (n : Nat) (k : Nat) : List Char :=
+  decDigitChars (NatLit.ofNat n).digitList k
 
 /-- `Num.WF` is decidable, constructor by constructor. -/
 def wfDecidable (n : Num) : Decidable n.WF := by
@@ -264,8 +297,8 @@ def wfDecidable (n : Num) : Decidable n.WF := by
   | int _ =>
       show Decidable True
       infer_instance
-  | dec neg whole frac =>
-      show Decidable (frac ≠ [] ∧ frac.getLast? ≠ some Digit.zero)
+  | dec m k =>
+      show Decidable (k ≠ 0 ∧ m.natAbs % 10 ≠ 0)
       infer_instance
 
 instance : DecidablePred Num.WF := wfDecidable
@@ -280,7 +313,7 @@ def intChars (n : Int) : List Char :=
 /-- Canonical rendering of a number (without any surrounding whitespace). -/
 def chars : Num → List Char
   | .int n => intChars n
-  | .dec neg whole frac => signChars neg ++ whole.chars ++ '.' :: fracChars frac
+  | .dec m k => signChars (m < 0) ++ decMagChars m.natAbs k
 
 end Num
 

@@ -67,6 +67,12 @@ def specExampleInput : String :=
   some "1000000000000000000000000000000.5"
 #guard (Num.ofDecimal "nan").isNone
 
+-- decimals are stored as `mantissa / 10 ^ scale`
+#guard Json.render (.num (.dec 5 2)) = "0.05"
+#guard Json.render (.num (.dec (-25) 4)) = "-0.0025"
+#guard Json.render (.num (.dec 15 1)) = "1.5"
+#guard (parse "0.05").map Json.render = some "0.05"
+
 -- integers are plain `Int`s and render canonically
 #guard Canon.render (Canon.int (-7)) = "-7"
 #guard Json.render (.num (.int 0)) = "0"

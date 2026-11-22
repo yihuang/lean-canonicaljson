@@ -40,7 +40,7 @@ def mkInt (neg : Bool) (lit : NatLit) : Num :=
   .int (if neg then -(Int.ofNat lit.val) else Int.ofNat lit.val)
 
 /-- Parse a canonical number after its sign.  Non-integers are ordinary
-decimals: a natural literal, `.`, and fractional digits with no trailing zero. -/
+decimals: `whole.frac`, with no trailing fractional zero. -/
 def parseNumSign (neg : Bool) (cs : List Char) : Option (Num × List Char) :=
   match parseNatLit cs with
   | none => none
@@ -48,11 +48,14 @@ def parseNumSign (neg : Bool) (cs : List Char) : Option (Num × List Char) :=
       match rest with
       | '.' :: c :: cs' =>
           match Digit.ofChar? c with
-          | some d =>
-              let (ds, rest') := parseDigits cs'
-              let frac := d :: ds
-              if frac.getLast? = some Digit.zero then none
-              else some (.dec neg lit frac, rest')
+          | some _ =>
+              let (ds, rest') := parseDigits (c :: cs')
+              let mantissa : Nat := digitsValue (lit.digitList ++ ds)
+              if mantissa % 10 = 0 then none
+              else
+                let signed : Int :=
+                  if neg then -(Int.ofNat mantissa) else Int.ofNat mantissa
+                some (.dec signed ds.length, rest')
           | none =>
               if neg = true ∧ lit = .zero then none
               else some (mkInt neg lit, rest)

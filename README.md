@@ -96,7 +96,9 @@ Well-formedness (`Json.WF`) means: canonical numbers (`Num.WF`) and strictly
 increasing keys at every level (`SortedKeys`).  Strings are native `String`s,
 so they need no separate well-formedness condition.  Integers are represented by Lean's `Int`, which is
 arbitrary precision and has no `-0`, so the integer branch of `Num` is
-canonical by construction; `Num.WF` only constrains non-integers.  `wfB` is the executable checker, with
+canonical by construction.  A non-integer is stored as
+`mantissa / 10 ^ scale` (with `scale ≥ 1` and a mantissa not divisible by 10),
+so `Num.WF` only asks that `scale ≠ 0` and the mantissa's last digit is nonzero.  `wfB` is the executable checker, with
 `wfB_iff : wfB j = true ↔ j.WF` and a `Decidable` instance for `Json.WF`.
 
 The parser fuel is the linear function `parseFuel n = 4 * n + 20`; `fuel_bound`

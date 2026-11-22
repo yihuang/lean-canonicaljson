@@ -149,10 +149,6 @@ def digitsList : List Char → List Digit × List Char
       | none => ([], c :: cs)
   | [] => ([], [])
 
-def zerosDigits : Nat → List Digit
-  | 0 => []
-  | n + 1 => Digit.zero :: zerosDigits n
-
 /-- Number of trailing zero digits. -/
 def trailZeroCount : List Digit → Nat
   | ds =>
@@ -164,9 +160,6 @@ def trailZeroCount : List Digit → Nat
 def stripLeadZeros : List Digit → List Digit
   | d :: ds => if d = Digit.zero then stripLeadZeros ds else d :: ds
   | [] => []
-
-def digitsValue (ds : List Digit) : Nat :=
-  ds.foldl (fun acc d => acc * 10 + d.val.val) 0
 
 /-- Parse an arbitrary JSON number and normalise it to the canonical shape. -/
 def parseGNum (cs : List Char) : Option (Num × List Char) :=
@@ -227,13 +220,8 @@ def parseGNum (cs : List Char) : Option (Num × List Char) :=
               let val : Nat := digitsValue (sig ++ extra)
               some (.int (if neg then -(Int.ofNat val) else Int.ofNat val), rest3)
             else
-              let f : Nat := (-k).toNat
-              let wholeDigits : List Digit :=
-                if f < sig.length then sig.take (sig.length - f) else [Digit.zero]
-              let frac : List Digit :=
-                if f < sig.length then sig.drop (sig.length - f)
-                else zerosDigits (f - sig.length) ++ sig
-              some (.dec neg (NatLit.ofNat (digitsValue wholeDigits)) frac, rest3)
+              let m : Nat := digitsValue sig
+              some (.dec (if neg then -(Int.ofNat m) else Int.ofNat m) ((-k).toNat), rest3)
 
 /-! ## Values -/
 
