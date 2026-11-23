@@ -8,3 +8,4 @@ import LeanJson.Soundness
 import LeanJson.Decidable
 import LeanJson.Canon
 import LeanJson.Canonicalize
+import LeanJson.Bytes

@@ -57,6 +57,10 @@ def endpoint : Canon :=
 
 #eval endpoint.render
 -- "{\"host\":\"example.com\",\"port\":8080}"
+
+-- Bytes in, bytes out: invalid UTF-8 is rejected at the boundary.
+#eval (canonicalizeBytes "{\"b\":1,\"a\":2}".toUTF8).map String.fromUTF8!
+-- some "{\"a\":2,\"b\":1}"
 ```
 
 ```bash
@@ -73,8 +77,11 @@ library API avoids it.
 | Need | Entry point | Guarantee |
 | --- | --- | --- |
 | Arbitrary text → canonical text | `canonicalize`, `canonicalizeString` | Output re-checked with proved `wfB` |
+| Arbitrary bytes → canonical bytes | `canonicalizeBytes` | Validates UTF-8, then the same `wfB` check |
 | Canonical text → value | `parse`, `Canon.parse` | Proved sound and complete |
+| Canonical bytes → value | `parseBytes`, `Canon.parseBytes` | Same guarantee; invalid UTF-8 rejected |
 | Value → canonical text | `Json.render` (`WF` values), `Canon.render` | Proved canonical for `WF` |
+| Value → canonical bytes | `Json.renderBytes`, `Canon.renderBytes` | UTF-8 of the proved rendering |
 | Construct in code | `Canon.int/str/arr/obj/obj?` | Type-level `WF` proof |
 | Parse a number literal | `Num.ofDecimal`, `Json.ofDecimal` | Exact, validates `WF` |
 | Refine a tree | `Canon.ofJson?`, `wfB` | Decision procedure for `WF` |
@@ -82,9 +89,21 @@ library API avoids it.
 `Canon` is `{ val : Json // val.WF }`: canonical numbers, and strictly
 increasing object keys by Unicode code point at every level.
 
-`Basic` through `Canon` are verified. `Canonicalize` is not: its output is
-re-checked with `wfB`, and its input language and normalisation are tested, not
-proved. Lean's kernel and compiler are trusted as usual.
+The canonical form and its proofs are stated on `List Char` (`Json.chars`): one
+character per construct, so the inductions stay structural and the definitions
+read like the specification. `ByteArray` is the wire type; `LeanJson.Bytes`
+proves the boundary, so byte callers get the same theorems without a second,
+unverified printer. A `ByteArray` input additionally rejects invalid UTF-8 —
+which a `String` cannot even represent — but that is *not* a substitute for
+rejecting lone-surrogate escapes: `"\uD800"` is ASCII, hence valid UTF-8, and
+is still rejected by the escape parser. Byte comparison is likewise not
+code-point comparison once escapes are involved (`"\u0000"` starts with
+`0x5C`, sorting after `"a"`), so key order is still decided on decoded
+characters.
+
+`Basic` through `Canon` and `Bytes` are verified. `Canonicalize` is not: its
+output is re-checked with `wfB`, and its input language and normalisation are
+tested, not proved. Lean's kernel and compiler are trusted as usual.
 
 > `Json.render` does not normalise: it assumes a well-formed tree and can emit
 > `1.0` or unsorted keys on arbitrary `Json`. Use `canonicalize`, `Canon`, or
@@ -95,8 +114,10 @@ proved. Lean's kernel and compiler are trusted as usual.
 Canonicalise the received text, not an object re-encoded by a runtime:
 
 ```lean
-def canonicalBytes (doc : String) : Except String ByteArray := do
-  return (← canonicalizeString doc).toUTF8
+def canonicalBytes (doc : ByteArray) : Except String ByteArray :=
+  match canonicalizeBytes doc with
+  | some b => .ok b
+  | none => .error "invalid JSON"
 ```
 
 Both spellings below produce identical bytes:
@@ -192,6 +213,10 @@ For spec-exact bytes use a spec-compliant implementation such as
 | `parse_render` | `j.WF → parse j.render = some j` | `Roundtrip` |
 | `render_injective` | `WF` values with equal render are equal | `Roundtrip` |
 | `parse_render_bijection` | `parse` and `render` are inverse on `{j // j.WF}` | `Roundtrip` |
+| `parseBytes_sound` | `parseBytes b = some j → j.WF ∧ j.renderBytes = b` | `Bytes` |
+| `parseBytes_render` | `j.WF → parseBytes j.renderBytes = some j` | `Bytes` |
+| `parseBytes_render_iff` | `parseBytes b = some j ↔ j.WF ∧ j.renderBytes = b` | `Bytes` |
+| `canonicalize_sound` | `canonicalize s = some t → ∃ j, j.WF ∧ j.render = t` | `Canonicalize` |
 | `fuel_bound` | `parseFuel` (`4n + 20`) suffices for every value | `Bounds` |
 
 `WF` requires canonical numbers and strictly increasing keys at every level. The
@@ -210,6 +235,10 @@ public parser consumes the whole input, then requires `wfB j` and
 
 ## Design notes
 
+* **`List Char` core, `ByteArray` boundary** keeps the proofs structural: the
+  canonical form is stated on characters, and `Bytes` proves the UTF-8 bridge
+  (`String.fromUTF8?_utf8Encode_ofList`, `String.toUTF8_of_fromUTF8?`) so the
+  byte API inherits `parse_sound`/`parse_render` instead of restating them.
 * **Strict `parse`** makes the bijection sharp; lenient input goes through
   `canonicalize`.
 * **Unverified front-end** keeps the proof small; `wfB` guarantees its output.
@@ -222,8 +251,9 @@ public parser consumes the whole input, then requires `wfB j` and
 
 `Basic` (AST, numbers, renderer, `wfB`); `Parser`/`Proofs`/`Completeness`
 (parsing and completeness); `Bounds`/`Roundtrip`/`Soundness`/`Decidable`
-(proofs); `Canon` (refinement); `Canonicalize` (front-end); `Tests`; CLI in
-`CanonicalJson.lean`; differential testing in `test/`.
+(proofs); `Canon` (refinement); `Bytes` (UTF-8 byte boundary); `Canonicalize`
+(front-end); `Tests`; CLI in `CanonicalJson.lean`; differential testing in
+`test/`.
 
 ## Roadmap
 

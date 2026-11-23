@@ -21,6 +21,7 @@
   usual convention for JSON objects.
 -/
 import LeanJson.Basic
+import LeanJson.Decidable
 
 namespace LeanJson
 
@@ -333,6 +334,23 @@ def canonicalize (s : String) : Option String :=
   | some (j, rest) =>
       if skipWs rest = [] ∧ wfB j then some (Json.render j) else none
   | none => none
+
+/-- Whatever the canonicaliser returns is the canonical rendering of a
+well-formed value.  The canonicaliser itself is not verified, but it re-checks
+its output with `wfB`, which is proved equivalent to `Json.WF`. -/
+theorem canonicalize_sound {s t : String} (h : canonicalize s = some t) :
+    ∃ j : Json, j.WF ∧ j.render = t := by
+  unfold canonicalize at h
+  dsimp only at h
+  split at h
+  · next j rest _ =>
+      split at h
+      · next hcond =>
+          simp only [Option.some.injEq] at h
+          subst h
+          exact ⟨j, (wfB_iff j).1 hcond.2, rfl⟩
+      · exact absurd h (by simp)
+  · exact absurd h (by simp)
 
 /-- Canonicalise arbitrary JSON text, failing on invalid input. -/
 def canonicalizeString (s : String) : Except String String :=

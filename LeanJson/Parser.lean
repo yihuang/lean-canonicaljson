@@ -4,8 +4,9 @@
   The parser accepts exactly the language produced by `Json.chars` (see
   `LeanJson.Soundness` and `LeanJson.Completeness`):  no whitespace, object
   members in strictly increasing code-point order, canonical numbers (integers
-  in plain decimal, non-integers in `d.dddE±e` notation) and canonical string
-  escapes (`\b \t \n \f \r \" \\`, uppercase `\u00xx`/`\uDxxx`).
+  in plain decimal, non-integers as ordinary decimals with no trailing
+  fractional zero) and canonical string escapes (`\b \t \n \f \r \" \\`,
+  uppercase `\u00xx`).
 -/
 import LeanJson.Basic
 

@@ -3,6 +3,7 @@
   from the JSON Canonical Form specification
   <https://gibson042.github.io/canonicaljson-spec/>.
 -/
+import LeanJson.Bytes
 import LeanJson.Canonicalize
 import LeanJson.Parser
 import LeanJson.Canon
@@ -142,3 +143,41 @@ def checks (inputs : List String) : Bool :=
   ["[1,2,3]", "{\"z\":null,\"a\":[true,false]}", "\" \\t\\n\\r \"",
    "0.0001", "-123.456e-7", "{\"k\":[{\"x\":1.5},{}]}",
    "[[[[[]]]]]"]
+
+/-! ### Byte-array interface
+
+The verified core is stated on `List Char`; these checks pin the `ByteArray`
+boundary to it. -/
+
+#guard Json.renderBytes (.num (.int 1)) = "1".toUTF8
+#guard Json.renderBytes (Canon.ofString "😃").val = "\"😃\"".toUTF8
+#guard (parseBytes "{\"a\":1}".toUTF8).map Json.render = some "{\"a\":1}"
+#guard (parseBytes "[1,2.5,true,null]".toUTF8).map Json.renderBytes =
+  some "[1,2.5,true,null]".toUTF8
+#guard (Canon.parseBytes "{\"a\":1}".toUTF8).map Canon.renderBytes =
+  some "{\"a\":1}".toUTF8
+
+-- the strict parser is still strict through bytes
+#guard (parseBytes "{\"a\": 1}".toUTF8).isNone
+#guard (parseBytes "{\"b\":1,\"a\":2}".toUTF8).isNone
+#guard (parseBytes "\"\\u0041\"".toUTF8).isNone
+
+-- non-ASCII text travels as multi-byte UTF-8, and code-point key order is kept
+#guard (parseBytes "\"😃é\"".toUTF8).map Json.renderBytes = some "\"😃é\"".toUTF8
+#guard canonicalizeBytes "{\"é\":1,\"a\":2}".toUTF8 = some "{\"a\":2,\"é\":1}".toUTF8
+
+-- bytes that are not valid UTF-8 are rejected at the boundary
+#guard (parseBytes ([0x7B, 0xFF, 0x7D] : List UInt8).toByteArray).isNone
+#guard (parseBytes ([0x22, 0xC3, 0x22] : List UInt8).toByteArray).isNone
+#guard canonicalizeBytes ([0x22, 0x80, 0x22] : List UInt8).toByteArray = none
+
+-- invalid UTF-8 and lone-surrogate escapes are different failures: `"\uD800"`
+-- is plain ASCII (valid UTF-8) and is still rejected by the escape parser
+#guard canonicalizeBytes "\"\\uD800\"".toUTF8 = none
+
+-- the byte canonicaliser is byte-for-byte idempotent on the spec example
+def specExampleBytes : ByteArray := (canonicalizeBytes specExampleInput.toUTF8).getD .empty
+
+#guard specExampleBytes == specExample.toUTF8
+#guard (parseBytes specExampleBytes).map Json.renderBytes = some specExampleBytes
+#guard canonicalizeBytes specExampleBytes = some specExampleBytes
