@@ -225,10 +225,14 @@ public parser consumes the whole input, then requires `wfB j` and
 
 ## Testing and limits
 
-* `LeanJson/Tests.lean` contains `#guard` checks run by `lake build`.
+* `LeanJson/Tests.lean` contains `#guard` checks run by `lake build`, including
+  a differential agreement check between the byte scanner and the reference
+  parser on adversarial input.
 * `python3 test/fuzz.py [count] [seed]` compares the canonicaliser with an
-  independent Python implementation and feeds each result through the strict
-  parser.
+  independent Python implementation, feeds each result through the strict
+  parser, and requires the byte scanner to agree with the reference parser on
+  both the canonical texts and the raw inputs.
+* `lake build bench` builds a native benchmark harness (needs a C toolchain).
 * `canonicalize` expands exponents (`1e1000000` = a million digits); object
   sorting is quadratic in member count; the whole document is held in memory.
 * Bound input size and exponent magnitude for untrusted data.

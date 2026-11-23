@@ -4,6 +4,7 @@
   <https://gibson042.github.io/canonicaljson-spec/>.
 -/
 import LeanJson.Bytes
+import LeanJson.Fast
 import LeanJson.Canonicalize
 import LeanJson.Parser
 import LeanJson.Canon
@@ -181,3 +182,82 @@ def specExampleBytes : ByteArray := (canonicalizeBytes specExampleInput.toUTF8).
 #guard specExampleBytes == specExample.toUTF8
 #guard (parseBytes specExampleBytes).map Json.renderBytes = some specExampleBytes
 #guard canonicalizeBytes specExampleBytes = some specExampleBytes
+
+/-! ### Byte-level scanner (`LeanJson.Fast`)
+
+`Fast.parse` scans a `ByteArray` with an index cursor and no `List Char`, then
+re-checks its result with the verified `wfB` and byte rendering.  Acceptance is
+therefore sound by theorem; these checks pin it to the reference parser, in
+both directions, on adversarial input. -/
+
+/-- The fast scanner and the reference byte parser agree on `s`. -/
+def agreeBytes (s : String) : Bool :=
+  let b := s.toUTF8
+  let r := parseBytes b
+  let f := Fast.parse b
+  r.isSome == f.isSome &&
+    match r, f with
+    | some j, some k => j.renderBytes == k.renderBytes
+    | none, none => true
+    | _, _ => false
+
+-- values and structures
+#guard agreeBytes "null"
+#guard agreeBytes "true"
+#guard agreeBytes "false"
+#guard agreeBytes "0"
+#guard agreeBytes "[]"
+#guard agreeBytes "{}"
+#guard agreeBytes "[1,2.5,true,null,\"s\",{\"n\":0}]"
+#guard agreeBytes "{\"a\":{},\"b\":[]}"
+#guard agreeBytes "[[[[[]]]]]"
+#guard agreeBytes "{\"é\":1,\"a\":2}"
+#guard agreeBytes "\"😃é\""
+#guard agreeBytes specExample
+
+-- numbers: canonical spellings accepted, everything else rejected by both
+#guard agreeBytes "123456789012345678901234567890"
+#guard agreeBytes "-0.0025"
+#guard agreeBytes "0.05"
+#guard agreeBytes "10.1"
+#guard agreeBytes "-0"
+#guard agreeBytes "01"
+#guard agreeBytes "1.0"
+#guard agreeBytes "1.50"
+#guard agreeBytes "1."
+#guard agreeBytes "1e5"
+#guard agreeBytes "+1"
+#guard agreeBytes "--1"
+
+-- strings: canonical escapes accepted, non-canonical rejected
+#guard agreeBytes "\"\\b\\t\\n\\f\\r\\\"\\\\\""
+#guard agreeBytes "\"\\u0000\\u001F\""
+#guard agreeBytes "\"\\u0008\""
+#guard agreeBytes "\"\\u001f\""
+#guard agreeBytes "\"\\uD800\""
+#guard agreeBytes "\"\\uD83D\\uDE03\""
+#guard agreeBytes "\"\\u0041\""
+#guard agreeBytes "\"\\u007F\""
+#guard agreeBytes "\"\u007F\""
+#guard agreeBytes "\"\\/\""
+
+-- structure: separators and whitespace
+#guard agreeBytes "[1,2,]"
+#guard agreeBytes "[,1]"
+#guard agreeBytes "{\"a\":1,}"
+#guard agreeBytes "{\"a\"}"
+#guard agreeBytes "{\"a\" 1}"
+#guard agreeBytes " 1"
+#guard agreeBytes "1 "
+#guard agreeBytes "{\"b\":1,\"a\":2}"
+#guard agreeBytes "{\"a\":1,\"a\":2}"
+
+-- invalid UTF-8 is rejected by both byte entry points
+#guard (Fast.parse ([0x22, 0xFF, 0x22] : List UInt8).toByteArray).isNone
+#guard (Fast.parse ([0x22, 0xC3, 0x22] : List UInt8).toByteArray).isNone
+#guard (Fast.parseUnchecked ([0x7B, 0x7D] : List UInt8).toByteArray).isSome
+
+-- the fast path reproduces the reference rendering byte for byte
+#guard (Fast.parse specExample.toUTF8).map Json.renderBytes = some specExample.toUTF8
+#guard (Fast.render (Json.obj []) == "{}")
+#guard (Fast.render (Json.arr [Json.null, Json.bool true])).toUTF8 = "[null,true]".toUTF8

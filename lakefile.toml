@@ -9,3 +9,7 @@ globs = ["LeanJson", "LeanJson.*"]
 [[lean_exe]]
 name = "canonicaljson"
 root = "CanonicalJson"
+
+[[lean_exe]]
+name = "bench"
+root = "Bench"

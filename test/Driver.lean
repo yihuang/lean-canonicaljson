@@ -6,6 +6,7 @@
 -/
 import LeanJson.Canonicalize
 import LeanJson.Parser
+import LeanJson.Fast
 
 open LeanJson
 
@@ -20,10 +21,12 @@ def splitOn (sep : Char) : List Char → List (List Char)
 def main (args : List String) : IO Unit := do
   let input ← (← IO.getStdin).readToEnd
   let strict := args.contains "strict"
+  let fast := args.contains "fast"
   for part in splitOn '\x1e' input.toList do
     let s := String.ofList part
     let result :=
-      if strict then (parse s).map Json.render
+      if fast then (Fast.parse s.toUTF8).map Json.render
+      else if strict then (parse s).map Json.render
       else canonicalize s
     match result with
     | some t => IO.println t

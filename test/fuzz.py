@@ -160,10 +160,12 @@ def gen(depth=0):
 
 
 # ---------------------------------------------------------------------- main
-def run_driver(docs, strict=False):
+def run_driver(docs, strict=False, fast=False):
     args = ['lake', 'env', 'lean', '--run', 'test/Driver.lean']
     if strict:
         args.append('strict')
+    if fast:
+        args.append('fast')
     proc = subprocess.run(
         args, input='\x1e'.join(docs).encode('utf-8'), capture_output=True)
     if proc.returncode != 0:
@@ -190,7 +192,17 @@ def main():
     strict = run_driver(expected, strict=True)
     bad2 = sum(1 for want, out in zip(expected, strict) if want != out)
     print('strict parser: %d canonical texts, %d mismatches' % (len(expected), bad2))
-    sys.exit(1 if bad or bad2 or len(got) != len(cases) or len(strict) != len(cases) else 0)
+    # The byte-level scanner must agree with the reference parser, both on the
+    # canonical texts and on the raw (mostly non-canonical) inputs.
+    fast_canon = run_driver(expected, fast=True)
+    bad3 = sum(1 for want, out in zip(strict, fast_canon) if want != out)
+    print('byte scanner (canonical texts): %d, %d mismatches' % (len(fast_canon), bad3))
+    strict_raw = run_driver(inputs, strict=True)
+    fast_raw = run_driver(inputs, fast=True)
+    bad4 = sum(1 for want, out in zip(strict_raw, fast_raw) if want != out)
+    print('byte scanner (raw inputs): %d, %d mismatches' % (len(fast_raw), bad4))
+    sys.exit(1 if bad or bad2 or bad3 or bad4 or len(got) != len(cases)
+             or len(strict) != len(cases) else 0)
 
 
 if __name__ == '__main__':
