@@ -257,6 +257,13 @@ def agreeBytes (s : String) : Bool :=
 #guard (Fast.parse ([0x22, 0xC3, 0x22] : List UInt8).toByteArray).isNone
 #guard (Fast.parseUnchecked ([0x7B, 0x7D] : List UInt8).toByteArray).isSome
 
+-- `Fast.parseString` is the `String` entry point and agrees with the reference
+#guard (Fast.parseString specExample).map Json.render = some specExample
+#guard (Fast.parseString "{\"a\": 1}").isNone
+#guard (Fast.parseString "{\"b\":1,\"a\":2}").isNone
+#guard (Fast.parseString "1.0").isNone
+#guard (Fast.parseString "{\"a\":1}").map Json.render = some "{\"a\":1}"
+
 -- the fast path reproduces the reference rendering byte for byte
 #guard (Fast.parse specExample.toUTF8).map Json.renderBytes = some specExample.toUTF8
 #guard (Fast.render (Json.obj []) == "{}")

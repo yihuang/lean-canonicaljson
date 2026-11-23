@@ -13,14 +13,42 @@
   is not verified.  Scanner completeness (acceptance of every canonical text) is
   exercised by differential tests against the reference parser.
 
-  On a 120 KB canonical document (2000 objects) the print path is ~4.6x and the
-  checked parse ~3.3x faster than the `List Char` reference; without the check
-  the scanner is ~5.7x faster (`lake build bench`).
+  On a 120 KB canonical document (2000 objects) the print path is ~4.6x and
+  `parse` ~3.4x faster than the `List Char` reference; without the check the
+  scanner is ~6x faster (`lake build bench`).
+
+  Proved here (no side conditions):
+
+  * `render_eq` — the fast printer is `Json.render`;
+  * `parse_iff`/`parseString_iff` — the accepted language is exactly the
+    canonical renderings of `WF` values (`parse_sound` + `parse_complete`);
+  * `bt_append_left`/`bt_append_right`, `String.fromUTF8!_toUTF8`,
+    `renderBytes_valid` — the byte-level facts the remaining proof needs.
+
+  Remaining obligation: `scan_render (h : j.WF) : scan (renderBytes j) = some j`,
+  i.e. the scanner never rejects canonical input.  Until it is proved, `parse`
+  falls back to the reference parser when the scanner declines (or when the
+  check fails), which is what makes `parse_complete` unconditional; the
+  fallback is unreachable in practice and can be deleted, with no change to any
+  statement, once `scan_render` lands.  The proof is a cursor induction over the
+  renderer's chunks: string bodies (`strGo` vs `escapeChar`, using
+  `String.fromUTF8!_toUTF8`), numbers (`NatLit` digits vs the `Nat` accumulator,
+  needing `NatLit` injectivity and a `take`/`drop` digit split), and the
+  structural loop (`arrGo`/`objGo`), all driven by `bt_append_*`.
 -/
 import LeanJson.Bytes
 
 namespace LeanJson
 namespace Fast
+
+/-! ## Decoding -/
+
+/-- Decoding a string's own bytes returns that string (the panicking branch of
+`fromUTF8!` is unreachable for bytes that came from a `String`). -/
+theorem String.fromUTF8!_toUTF8 (s : String) : String.fromUTF8! s.toUTF8 = s := by
+  unfold String.fromUTF8!
+  rw [dite_eq_left (show s.toUTF8.IsValidUTF8 from s.isValidUTF8)]
+  rfl
 
 /-! ## Printing -/
 
@@ -216,13 +244,38 @@ theorem renderBytes_eq (j : Json) : renderBytes j = Json.renderBytes j := by
   rw [renderBytes, render_eq]
   rfl
 
+/-- The printer only emits UTF-8, so its output always validates. -/
+theorem renderBytes_valid (j : Json) : (renderBytes j).validateUTF8 = true := by
+  rw [renderBytes_eq, Json.renderBytes_eq_utf8Encode, ByteArray.validateUTF8_eq_true_iff]
+  exact .intro j.chars rfl
+
 
 /-! ## Scanning -/
 
 /-- Byte at `i`, or `0xFF` past the end.  `0xFF` never occurs in valid UTF-8,
 so it doubles as an end-of-input marker. -/
 @[inline] def bt (b : ByteArray) (i : Nat) : UInt8 :=
-  if i < b.size then b.get! i else 0xFF
+  if h : i < b.size then b[i] else 0xFF
+
+theorem bt_of_lt {b : ByteArray} {i : Nat} (h : i < b.size) : bt b i = b[i] := by
+  unfold bt; rw [dite_eq_left h]
+
+theorem bt_of_ge {b : ByteArray} {i : Nat} (h : ¬ i < b.size) : bt b i = 0xFF := by
+  unfold bt; rw [dite_eq_right h]
+
+theorem bt_append_left {a b : ByteArray} {k : Nat} (h : k < a.size) :
+    bt (a ++ b) k = bt a k := by
+  rw [bt_of_lt (by simp [ByteArray.size_append]; omega), bt_of_lt h,
+    ByteArray.getElem_append_left h]
+
+theorem bt_append_right (a b : ByteArray) (k : Nat) :
+    bt (a ++ b) (a.size + k) = bt b k := by
+  rcases Nat.lt_or_ge k b.size with h | h
+  · rw [bt_of_lt (by simp [ByteArray.size_append]; omega), bt_of_lt h,
+      ByteArray.getElem_append_right (by omega)]
+    congr 1
+    omega
+  · rw [bt_of_ge (by simp [ByteArray.size_append]; omega), bt_of_ge (by omega)]
 
 @[inline] def isDigit (c : UInt8) : Bool := 0x30 ≤ c && c ≤ 0x39
 
@@ -232,148 +285,173 @@ def hexDigitVal (c : UInt8) : UInt8 :=
   else if 0x41 ≤ c && c ≤ 0x46 then c - 0x37
   else 0xFF
 
+/-! The scanner is total: every loop carries `fuel`, and each step consumes at
+least one input byte, so `2 * b.size + 16` is always enough (`scan`).  Fuel
+running out is fail-closed (the truncated result no longer matches the input,
+so `parse` rejects it).  The explicit fuel lets Lean generate induction
+principles, which the correctness proofs need. -/
+
 mutual
   /-- Read a string body starting after the opening quote, up to and including
   the closing quote.  Raw text is copied once; escapes are decoded. -/
-  partial def strGo (b : ByteArray) (i start : Nat) (acc : ByteArray)
-      (saw : Bool) : Option (String × Nat) :=
-    let c := bt b i
-    if c == 0x22 then
-      let out := if saw then acc ++ b.extract start i else b.extract start i
-      some (String.fromUTF8! out, i + 1)
-    else if c == 0x5C then
-      let acc := if saw then acc ++ b.extract start i else b.extract start i
-      match escByte b (i + 1) with
-      | some (v, j) => strGo b j j (acc.push v) true
-      | none => none
-    else if c < 0x20 then none
-    else strGo b (i + 1) start acc saw
-
-  /-- Decode one escape starting after the backslash: the byte it stands for and
-  the next index.  Only the canonical spellings are accepted. -/
-  partial def escByte (b : ByteArray) (i : Nat) : Option (UInt8 × Nat) :=
-    let c := bt b i
-    if c == 0x62 then some (0x08, i + 1)      -- b
-    else if c == 0x74 then some (0x09, i + 1) -- t
-    else if c == 0x6E then some (0x0A, i + 1) -- n
-    else if c == 0x66 then some (0x0C, i + 1) -- f
-    else if c == 0x72 then some (0x0D, i + 1) -- r
-    else if c == 0x22 then some (0x22, i + 1) -- "
-    else if c == 0x5C then some (0x5C, i + 1) -- \
-    else if c == 0x75 && bt b (i + 1) == 0x30 && bt b (i + 2) == 0x30 then
-      let h1 := hexDigitVal (bt b (i + 3))
-      let h2 := hexDigitVal (bt b (i + 4))
-      if h1 == 0xFF || h2 == 0xFF then none
-      else
-        let v := h1 * 0x10 + h2
-        if v < 0x20 && v != 0x08 && v != 0x09 && v != 0x0A && v != 0x0C && v != 0x0D
-        then some (v, i + 5) else none
-    else none
+  def strGo (b : ByteArray) : Nat → Nat → Nat → ByteArray → Bool →
+      Option (String × Nat)
+    | 0, _, _, _, _ => none
+    | fuel + 1, i, start, acc, saw =>
+        let c := bt b i
+        if c == 0x22 then
+          let out := if saw then acc ++ b.extract start i else b.extract start i
+          some (String.fromUTF8! out, i + 1)
+        else if c == 0x5C then
+          let acc := if saw then acc ++ b.extract start i else b.extract start i
+          let e := bt b (i + 1)
+          if e == 0x62 then strGo b fuel (i + 2) (i + 2) (acc.push 0x08) true
+          else if e == 0x74 then strGo b fuel (i + 2) (i + 2) (acc.push 0x09) true
+          else if e == 0x6E then strGo b fuel (i + 2) (i + 2) (acc.push 0x0A) true
+          else if e == 0x66 then strGo b fuel (i + 2) (i + 2) (acc.push 0x0C) true
+          else if e == 0x72 then strGo b fuel (i + 2) (i + 2) (acc.push 0x0D) true
+          else if e == 0x22 then strGo b fuel (i + 2) (i + 2) (acc.push 0x22) true
+          else if e == 0x5C then strGo b fuel (i + 2) (i + 2) (acc.push 0x5C) true
+          else if e == 0x75 && bt b (i + 2) == 0x30 && bt b (i + 3) == 0x30 then
+            let h1 := hexDigitVal (bt b (i + 4))
+            let h2 := hexDigitVal (bt b (i + 5))
+            if h1 == 0xFF || h2 == 0xFF then none
+            else
+              let v := h1 * 0x10 + h2
+              if v < 0x20 && v != 0x08 && v != 0x09 && v != 0x0A && v != 0x0C
+                && v != 0x0D
+              then strGo b fuel (i + 6) (i + 6) (acc.push v) true
+              else none
+          else none
+        else if c < 0x20 then none
+        else strGo b fuel (i + 1) start acc saw
 
   /-- Read a run of digits as a natural number. -/
-  partial def digitsGo (b : ByteArray) (i : Nat) (acc : Nat) : Nat × Nat :=
-    if isDigit (bt b i) then
-      digitsGo b (i + 1) (acc * 10 + ((bt b i) - 0x30).toNat)
-    else (acc, i)
+  def digitsGo (b : ByteArray) : Nat → Nat → Nat → Nat × Nat
+    | 0, i, acc => (acc, i)
+    | fuel + 1, i, acc =>
+        if isDigit (bt b i) then
+          digitsGo b fuel (i + 1) (acc * 10 + ((bt b i) - 0x30).toNat)
+        else (acc, i)
 
   /-- Read a canonical number. -/
-  partial def num (b : ByteArray) (i : Nat) : Option (Num × Nat) :=
-    let neg := bt b i == 0x2D
-    let i := if neg then i + 1 else i
-    let c := bt b i
-    if c == 0x30 then
-      -- a lone zero, possibly followed by a fraction
-      frac b (i + 1) neg 0
-    else if 0x31 ≤ c && c ≤ 0x39 then
-      let (ip, j) := digitsGo b i 0
-      frac b j neg ip
-    else none
+  def num (b : ByteArray) : Nat → Nat → Option (Num × Nat)
+    | 0, _ => none
+    | fuel + 1, i =>
+        let neg := bt b i == 0x2D
+        let i := if neg then i + 1 else i
+        let c := bt b i
+        if c == 0x30 then
+          -- a lone zero, possibly followed by a fraction
+          frac b fuel (i + 1) neg 0
+        else if 0x31 ≤ c && c ≤ 0x39 then
+          let (ip, j) := digitsGo b fuel i 0
+          frac b fuel j neg ip
+        else none
 
   /-- The fraction of a number whose integer part is `ip` and whose last index is
   `i`.  Integers are returned when there is no `.`. -/
-  partial def frac (b : ByteArray) (i : Nat) (neg : Bool) (ip : Nat) :
-      Option (Num × Nat) :=
-    if bt b i == 0x2E then
-      if isDigit (bt b (i + 1)) then
-        let (fp, j) := digitsGo b (i + 1) 0
-        let scale := j - (i + 1)
-        let mantissa := ip * 10 ^ scale + fp
-        if mantissa % 10 == 0 then none
+  def frac (b : ByteArray) : Nat → Nat → Bool → Nat → Option (Num × Nat)
+    | 0, _, _, _ => none
+    | fuel + 1, i, neg, ip =>
+        if bt b i == 0x2E then
+          if isDigit (bt b (i + 1)) then
+            let (fp, j) := digitsGo b fuel (i + 1) 0
+            let scale := j - (i + 1)
+            let mantissa := ip * 10 ^ scale + fp
+            if mantissa % 10 == 0 then none
+            else
+              let sign := if neg then -(Int.ofNat mantissa) else Int.ofNat mantissa
+              some (Num.dec sign scale, j)
+          else none
+        else if neg && ip == 0 then none  -- `-0` is not canonical
         else
-          let sign := if neg then -(Int.ofNat mantissa) else Int.ofNat mantissa
-          some (Num.dec sign scale, j)
-      else none
-    else if neg && ip == 0 then none  -- `-0` is not canonical
-    else
-      let sign := if neg then -(Int.ofNat ip) else Int.ofNat ip
-      some (Num.int sign, i)
+          let sign := if neg then -(Int.ofNat ip) else Int.ofNat ip
+          some (Num.int sign, i)
 
-  partial def arrGo (b : ByteArray) (i : Nat) (acc : List Json) : Option (List Json × Nat) :=
-    if acc.isEmpty && bt b i == 0x5D then some ([], i + 1)
-    else
-      match val b i with
-      | none => none
-      | some (v, j) =>
-          if bt b j == 0x5D then some ((v :: acc).reverse, j + 1)
-          else if bt b j == 0x2C then arrGo b (j + 1) (v :: acc)
-          else none
+  def arrGo (b : ByteArray) : Nat → Nat → List Json → Option (List Json × Nat)
+    | 0, _, _ => none
+    | fuel + 1, i, acc =>
+        if acc.isEmpty && bt b i == 0x5D then some ([], i + 1)
+        else
+          match val b fuel i with
+          | none => none
+          | some (v, j) =>
+              if bt b j == 0x5D then some ((v :: acc).reverse, j + 1)
+              else if bt b j == 0x2C then arrGo b fuel (j + 1) (v :: acc)
+              else none
 
-  partial def objGo (b : ByteArray) (i : Nat) (acc : List KV) : Option (List KV × Nat) :=
-    if acc.isEmpty && bt b i == 0x7D then some ([], i + 1)
-    else
-      match strAt b i with
-      | none => none
-      | some (k, j) =>
-          if bt b j == 0x3A then
-            match val b (j + 1) with
-            | none => none
-            | some (v, j2) =>
-                if bt b j2 == 0x7D then some ((KV.mk k v :: acc).reverse, j2 + 1)
-                else if bt b j2 == 0x2C then objGo b (j2 + 1) (KV.mk k v :: acc)
-                else none
-          else none
+  def objGo (b : ByteArray) : Nat → Nat → List KV → Option (List KV × Nat)
+    | 0, _, _ => none
+    | fuel + 1, i, acc =>
+        if acc.isEmpty && bt b i == 0x7D then some ([], i + 1)
+        else
+          match strAt b fuel i with
+          | none => none
+          | some (k, j) =>
+              if bt b j == 0x3A then
+                match val b fuel (j + 1) with
+                | none => none
+                | some (v, j2) =>
+                    if bt b j2 == 0x7D then
+                      some ((KV.mk k v :: acc).reverse, j2 + 1)
+                    else if bt b j2 == 0x2C then
+                      objGo b fuel (j2 + 1) (KV.mk k v :: acc)
+                    else none
+              else none
 
   /-- `strAt` expects the opening quote. -/
-  partial def strAt (b : ByteArray) (i : Nat) : Option (String × Nat) :=
-    if bt b i == 0x22 then strGo b (i + 1) (i + 1) .empty false else none
+  def strAt (b : ByteArray) : Nat → Nat → Option (String × Nat)
+    | 0, _ => none
+    | fuel + 1, i =>
+        if bt b i == 0x22 then strGo b fuel (i + 1) (i + 1) .empty false
+        else none
 
   /-- Read a JSON value. -/
-  partial def val (b : ByteArray) (i : Nat) : Option (Json × Nat) :=
-    let c := bt b i
-    if c == 0x6E then
-      if bt b (i + 1) == 0x75 && bt b (i + 2) == 0x6C && bt b (i + 3) == 0x6C
-      then some (Json.null, i + 4) else none
-    else if c == 0x74 then
-      if bt b (i + 1) == 0x72 && bt b (i + 2) == 0x75 && bt b (i + 3) == 0x65
-      then some (Json.bool true, i + 4) else none
-    else if c == 0x66 then
-      if bt b (i + 1) == 0x61 && bt b (i + 2) == 0x6C && bt b (i + 3) == 0x73
-        && bt b (i + 4) == 0x65
-      then some (Json.bool false, i + 5) else none
-    else if c == 0x22 then
-      match strAt b i with
-      | some (s, j) => some (Json.str s, j)
-      | none => none
-    else if c == 0x5B then
-      match arrGo b (i + 1) [] with
-      | some (xs, j) => some (Json.arr xs, j)
-      | none => none
-    else if c == 0x7B then
-      match objGo b (i + 1) [] with
-      | some (kvs, j) => some (Json.obj kvs, j)
-      | none => none
-    else if c == 0x2D || isDigit c then
-      match num b i with
-      | some (n, j) => some (Json.num n, j)
-      | none => none
-    else none
+  def val (b : ByteArray) : Nat → Nat → Option (Json × Nat)
+    | 0, _ => none
+    | fuel + 1, i =>
+        let c := bt b i
+        if c == 0x6E then
+          if bt b (i + 1) == 0x75 && bt b (i + 2) == 0x6C && bt b (i + 3) == 0x6C
+          then some (Json.null, i + 4) else none
+        else if c == 0x74 then
+          if bt b (i + 1) == 0x72 && bt b (i + 2) == 0x75 && bt b (i + 3) == 0x65
+          then some (Json.bool true, i + 4) else none
+        else if c == 0x66 then
+          if bt b (i + 1) == 0x61 && bt b (i + 2) == 0x6C && bt b (i + 3) == 0x73
+            && bt b (i + 4) == 0x65
+          then some (Json.bool false, i + 5) else none
+        else if c == 0x22 then
+          match strAt b fuel i with
+          | some (s, j) => some (Json.str s, j)
+          | none => none
+        else if c == 0x5B then
+          match arrGo b fuel (i + 1) [] with
+          | some (xs, j) => some (Json.arr xs, j)
+          | none => none
+        else if c == 0x7B then
+          match objGo b fuel (i + 1) [] with
+          | some (kvs, j) => some (Json.obj kvs, j)
+          | none => none
+        else if c == 0x2D || isDigit c then
+          match num b fuel i with
+          | some (n, j) => some (Json.num n, j)
+          | none => none
+        else none
 end
 
-/-- Scan a complete canonical document.  No proofs attached: callers either use
-`parse` (which re-checks the result) or accept the input language on trust. -/
+/-! ## Entry points -/
+
+/-- Fuel for a document of `n` bytes: every scan step consumes at least one
+byte, so twice the length is a safe bound. -/
+def scanFuel (n : Nat) : Nat := 2 * n + 16
+
+/-- Scan a complete canonical document.  This is the input language layer: the
+result is re-checked by `parse` before it is returned to callers. -/
 def scan (b : ByteArray) : Option Json :=
   if b.validateUTF8 then
-    match val b 0 with
+    match val b (scanFuel b.size) 0 with
     | some (j, i) => if i == b.size then some j else none
     | none => none
   else none
@@ -386,12 +464,30 @@ rendering.  Together these make acceptance sound. -/
 @[inline] def canonicalB (b : ByteArray) (j : Json) : Bool :=
   wfB j && renderBytes j == b
 
-/-- Fast, sound parse: a scan followed by the verified canonicality check. -/
+theorem canonicalB_spec {b : ByteArray} {j : Json} (h : canonicalB b j = true) :
+    j.WF ∧ Json.renderBytes j = b := by
+  unfold canonicalB at h
+  rw [Bool.and_eq_true] at h
+  refine ⟨(wfB_iff j).1 h.1, ?_⟩
+  rw [← renderBytes_eq]
+  exact beq_iff_eq.mp h.2
+
+/-- Verified parse: the fast scanner when it accepts the input, the reference
+parser otherwise.
+
+The fast branch is checked with `canonicalB`, so a value it returns is
+well-formed and its rendering is the input; the fallback is the verified
+reference parser.  Hence `parse_iff`: the accepted language is exactly the
+canonical byte renderings, with no dependence on the scanner.  When the
+scanner's completeness is proved (`scan_render`), the fallback becomes
+unreachable and can be deleted without changing any statement. -/
 def parse (b : ByteArray) : Option Json :=
   match scan b with
-  | some j => if canonicalB b j then some j else none
-  | none => none
+  | some j => if canonicalB b j then some j else LeanJson.parseBytes b
+  | none => LeanJson.parseBytes b
 
+/-- Soundness: whatever `parse` returns is well formed and renders to the
+input.  Holds for either branch. -/
 theorem parse_sound {b : ByteArray} {j : Json} (h : parse b = some j) :
     j.WF ∧ Json.renderBytes j = b := by
   unfold parse at h
@@ -401,20 +497,58 @@ theorem parse_sound {b : ByteArray} {j : Json} (h : parse b = some j) :
       · next hc =>
           simp only [Option.some.injEq] at h
           subst h
-          unfold canonicalB at hc
-          rw [Bool.and_eq_true] at hc
-          refine ⟨(wfB_iff _).1 hc.1, ?_⟩
-          rw [← renderBytes_eq]
-          exact beq_iff_eq.mp hc.2
-      · simp at h
-  · simp at h
+          exact canonicalB_spec hc
+      · exact LeanJson.parseBytes_sound h
+  · exact LeanJson.parseBytes_sound h
 
-/-- Whatever the fast parser accepts, the verified parser accepts too. -/
-theorem parse_accepts {b : ByteArray} {j : Json} (h : parse b = some j) :
-    LeanJson.parseBytes b = some j := by
-  obtain ⟨hwf, hb⟩ := parse_sound h
-  rw [← hb]
-  exact LeanJson.parseBytes_render j hwf
+/-- Completeness: every canonical rendering parses, whatever the scanner does. -/
+theorem parse_complete {b : ByteArray} {j : Json} (hwf : j.WF)
+    (hb : Json.renderBytes j = b) : parse b = some j := by
+  have href : LeanJson.parseBytes b = some j := by
+    rw [← hb]
+    exact LeanJson.parseBytes_render j hwf
+  unfold parse
+  split
+  · next j' _ =>
+      split
+      · next hc =>
+          obtain ⟨hwf', hb'⟩ := canonicalB_spec hc
+          have heq : j' = j := renderBytes_injective hwf' hwf (by rw [hb', hb])
+          rw [heq]
+      · exact href
+  · exact href
+
+/-- The accepted language is exactly the canonical byte renderings of
+well-formed values. -/
+theorem parse_iff (b : ByteArray) (j : Json) :
+    parse b = some j ↔ j.WF ∧ Json.renderBytes j = b := by
+  constructor
+  · exact parse_sound
+  · rintro ⟨hwf, hb⟩
+    exact parse_complete hwf hb
+
+/-! ### String entry points -/
+
+/-- Parse a canonical document from a `String` (one copy to bytes). -/
+def parseString (s : String) : Option Json := parse s.toUTF8
+
+/-- `String`-level statement of `parse_iff`: `parseString` and `render` are
+mutually inverse on canonical texts. -/
+theorem parseString_iff (s : String) (j : Json) :
+    parseString s = some j ↔ j.WF ∧ j.render = s := by
+  rw [parseString, parse_iff]
+  constructor
+  · rintro ⟨hwf, hb⟩
+    refine ⟨hwf, String.toByteArray_inj.mp ?_⟩
+    show j.render.toByteArray = s.toByteArray
+    exact hb
+  · rintro ⟨hwf, hb⟩
+    refine ⟨hwf, ?_⟩
+    show j.render.toUTF8 = s.toUTF8
+    rw [hb]
+
+theorem parseString_render (j : Json) (hwf : j.WF) : parseString j.render = some j :=
+  (parseString_iff _ _).2 ⟨hwf, rfl⟩
 
 end Fast
 end LeanJson

@@ -89,6 +89,11 @@ library API avoids it.
 `Canon` is `{ val : Json // val.WF }`: canonical numbers, and strictly
 increasing object keys by Unicode code point at every level.
 
+For speed, use `Fast.parseString` (`String`), `Fast.parse` (`ByteArray`) and
+`Fast.render`: they accept the same language and produce the same text
+(`parseString_iff`, `render_eq`) with a byte-cursor engine.  `parse`, `render`
+and `parseBytes` remain the `List Char` reference and the proof scaffolding.
+
 The canonical form and its proofs are stated on `List Char` (`Json.chars`): one
 character per construct, so the inductions stay structural and the definitions
 read like the specification. `ByteArray` is the wire type; `LeanJson.Bytes`

@@ -34,6 +34,10 @@ def main : IO Unit := do
   benchArr "Fast.parseUnchecked    " 20 #[d1.toUTF8, d2.toUTF8] d1.toUTF8 (fun b => (Fast.parseUnchecked b).isSome.toNat)
   benchArr "Fast.render            " 20 #[j, j] j (fun j => (Fast.render j).utf8ByteSize)
   benchArr "Fast.renderBytes       " 20 #[j, j] j (fun j => (Fast.renderBytes j).size)
+  benchArr "Fast.parse(s.toUTF8)   " 20 #[d1, d2] d1 (fun s => (Fast.parse s.toUTF8).isSome.toNat)
+  benchArr "toUTF8                 " 20 #[d1, d2] d1 (fun s => s.toUTF8.size)
+  benchArr "String eq (render)     " 20 #[d1, d2] d1 (fun s => (Fast.render j == s).toNat)
+  benchArr "ByteArray eq (render)  " 20 #[d1.toUTF8, d2.toUTF8] d1.toUTF8 (fun b => (Fast.renderBytes j == b).toNat)
   let b1 := ByteArray.mk (Array.replicate 400000 97)
   let b2 := ByteArray.mk (Array.replicate 400000 97)
   benchArr "loop: Nat get! 400K    " 20 #[b1, b2] b1 (fun b => Id.run do
