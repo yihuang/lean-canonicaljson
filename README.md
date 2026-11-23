@@ -238,6 +238,9 @@ public parser consumes the whole input, then requires `wfB j` and
   parser, and requires the byte scanner to agree with the reference parser on
   both the canonical texts and the raw inputs.
 * `lake build bench` builds a native benchmark harness (needs a C toolchain).
+* `Fast.parse` falls back to the reference parser when the scanner declines or
+  the check fails, so a rejected document can be scanned twice; bound input size
+  for untrusted data.
 * `canonicalize` expands exponents (`1e1000000` = a million digits); object
   sorting is quadratic in member count; the whole document is held in memory.
 * Bound input size and exponent magnitude for untrusted data.
