@@ -650,3 +650,67 @@ theorem num_render_go_tail (pre post : ByteArray) (n : Num) (hn : n.WF) (f : Nat
   have h2 := num_congr (pre ++ n.chars.utf8Encode) post (f + n.chars.length + 2) pre.size n
     (pre.size + n.chars.utf8Encode.size) hs h1 (by omega) (by omega)
   exact h2
+
+/-! ## The structural scanner: `val`, `arrGo` and `objGo` -/
+
+/-- A byte that terminates a value rendering inside a canonical document. -/
+def StopByte (u : UInt8) : Prop := isDigit u = false ∧ u ≠ 0x2E ∧ u ≠ 0x2D
+
+theorem stopByte_comma : StopByte 0x2C := by
+  refine ⟨?_, ?_, ?_⟩ <;> decide
+theorem stopByte_rbracket : StopByte 0x5D := by
+  refine ⟨?_, ?_, ?_⟩ <;> decide
+theorem stopByte_rbrace : StopByte 0x7D := by
+  refine ⟨?_, ?_, ?_⟩ <;> decide
+
+theorem stopOk_empty (Y : ByteArray) : StopOk Y ByteArray.empty := by
+  refine ⟨?_, ?_, ?_⟩
+  · rw [ByteArray.append_empty]; exact bt_end_isDigit Y
+  · rw [ByteArray.append_empty]; exact bt_end_ne_dot Y
+  · rw [ByteArray.append_empty]; exact bt_end_ne_dash Y
+
+theorem stopOk_cons (Y : ByteArray) (u : UInt8) (post : ByteArray) (h : StopByte u) :
+    StopOk Y ([u].toByteArray ++ post) := by
+  obtain ⟨h1, h2, h3⟩ := h
+  have hb : bt (Y ++ ([u].toByteArray ++ post)) Y.size = u := by
+    rw [bt_prefix]
+    exact bt_singleton2 u post
+  refine ⟨?_, ?_, ?_⟩
+  · show isDigit (bt (Y ++ ([u].toByteArray ++ post)) Y.size) = false
+    rw [hb]; exact h1
+  · show bt (Y ++ ([u].toByteArray ++ post)) Y.size ≠ 0x2E
+    rw [hb]; exact h2
+  · show bt (Y ++ ([u].toByteArray ++ post)) Y.size ≠ 0x2D
+    rw [hb]; exact h3
+
+/-- The byte at the end of `body` in `pre ++ body ++ post`. -/
+theorem bt_at_end (pre post body : ByteArray) (u : UInt8)
+    (h : bt post 0 = u) : bt (pre ++ body ++ post) (pre.size + body.size) = u := by
+  rw [bt_after_body]; exact h
+
+/-- `val` is complete on renderings embedded in a larger document. -/
+def ValOk (j : Json) : Prop :=
+  j.WF → ∀ (b pre post : ByteArray) (i fuel : Nat),
+    b = pre ++ renderBytes j ++ post →
+    i = pre.size →
+    StopOk (pre ++ renderBytes j) post →
+    valFuel j ≤ fuel →
+    val b (fuel + 1) i = some (j, i + (renderBytes j).size)
+
+/-- `arrGo` is complete on the renderings of a list of array elements. -/
+def ElemsOk (xs : List Json) : Prop :=
+  (∀ x ∈ xs, x.WF) → ∀ (b pre post : ByteArray) (acc : List Json) (fuel : Nat),
+    b = pre ++ (elemsChars xs).utf8Encode ++ ([0x5D] : List UInt8).toByteArray ++ post →
+    (xs = [] → acc = []) →
+    elemsFuelB xs ≤ fuel →
+    arrGo b fuel pre.size acc =
+      some (acc.reverse ++ xs, pre.size + (elemsChars xs).utf8Encode.size + 1)
+
+/-- `objGo` is complete on the renderings of a list of object members. -/
+def MembersOk (kvs : List KV) : Prop :=
+  (∀ m ∈ kvs, m.value.WF) → ∀ (b pre post : ByteArray) (acc : List KV) (fuel : Nat),
+    b = pre ++ (membersChars kvs).utf8Encode ++ ([0x7D] : List UInt8).toByteArray ++ post →
+    (kvs = [] → acc = []) →
+    membersFuelB kvs ≤ fuel →
+    objGo b fuel pre.size acc =
+      some (acc.reverse ++ kvs, pre.size + (membersChars kvs).utf8Encode.size + 1)
