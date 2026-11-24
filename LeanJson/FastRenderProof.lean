@@ -1,20 +1,45 @@
 /-
-  Structural scanner completeness for `Fast.scanFast`.
+  Structural scanner completeness for `Fast.scanFast` (in progress).
 
   `Fast.lean` reduces scanner completeness to `scanFast_render`: the raw byte
   scanner accepts the canonical rendering of every well-formed `Json` value.
-  The number fragment is `FastNumberProof.num_render_go` and the string
-  fragment is `FastStringProof.strAt_render`; this file supplies the rest:
+  The number fragment is `FastNumberProof.num_render_go` and the string fragment
+  is `FastStringProof.strAt_render`; this file is to supply the structural
+  fragment (`val`/`arrGo`/`objGo`).
 
-  * byte-level shapes and sizes of the canonical rendering of each constructor
-    (`rb_*`, `size_rb_*`, `elems_*_utf8`, `members_*_utf8`, `kv_chars_utf8`);
-  * the fuel accounting for the scanner (`valFuel`, `elemsFuelB`, `membersFuelB`)
-    together with the quadratic bounds `*Bound` that make `scanFuel` suffice;
-  * `num_render_go_tail`, the number fragment for a number embedded in a larger
-    document (the rendering is followed by a delimiter);
-  * the mutual structural induction `val_render_go_all` over
-    `val`/`arrGo`/`objGo` (with `val_render_go` as the peeled-off corollary);
-  * `scanFast_render`, the top-level statement.
+  What is proved here:
+
+  * the byte-level shape and size of every canonical rendering
+    (`rb_null/rb_true/rb_false/rb_str/rb_arr/rb_obj`, `size_rb_*`,
+    `elems_*_utf8`, `members_*_utf8`, `kv_chars_utf8`, `size_elems_*`,
+    `size_members_*`, `size_kv_chars`, `encodeString_utf8`);
+  * the fuel accounting for the structural loops: `valFuel`, `elemsFuelB`,
+    `membersFuelB` (defined from rendering sizes, so the loops get enough fuel
+    per level) and the quadratic bound `valFuel_le : valFuel j ≤ 2 * size + 6`;
+  * index-generic scanner steps: `frac_end_at` (a fraction reader that stops
+    without a decimal point, at an arbitrary index) and `num_digit_end_at` (a
+    digit run followed by a delimiter);
+  * reading bounds and carry/test facts for the number readers
+    (`digitsGo_snd_ge`, `frac_snd_ge`, `num_snd_ge`, `isDigit_false_lt`,
+    `not_digit_beq_30`, `not_digit_range`).
+
+  What remains (the missing link is item 1; items 2 and 3 are bookkeeping):
+
+  1. `num_render_go_tail`: the number reader on a rendering that is followed by
+     a delimiter byte (`,` `]` `}`) or by end of input.  Plan: with
+     `M = pre.size + (renderBytes j).size`, the two arrays
+     `pre ++ renderBytes (.num n)` and `pre ++ renderBytes (.num n) ++ post`
+     agree below `M`, and at `M` both bytes are "stops" for the number readers
+     (`isDigit = false`, not `-`, not `.`).  An induction on the fuel gives
+     `digitsGo_congr` / `frac_congr` / `num_congr`, from which the tail lemma
+     follows with `num_render_go`.
+  2. The mutual structural induction over `Json.rec` with motives
+     `ValOk`/`ElemsOk`/`MembersOk` (arbitrary prefix and suffix, fuel bound
+     `valFuel`/`elemsFuelB`/`membersFuelB`), giving `val_render_go_all` and the
+     peeled-off `val_render_go`; the `.str` case uses `strAt_render`, the `.num`
+     case uses item 1, the `.arr`/`.obj` cases use the loop motives.
+  3. `scanFast_render` from `val_render_go`: `valFuel j ≤ scanFuel size - 1` by
+     `valFuel_le`, then `scanFast`'s final index check.
 
   No `sorry`/`admit`/`axiom`.
 -/
