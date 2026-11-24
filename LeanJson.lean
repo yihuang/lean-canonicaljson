@@ -11,3 +11,5 @@ import LeanJson.Canonicalize
 import LeanJson.Bytes
 import LeanJson.Fast
 import LeanJson.FastProofLemmas
+import LeanJson.FastNumberProof
+import LeanJson.FastStringProof
