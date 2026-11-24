@@ -160,17 +160,25 @@ def gen(depth=0):
 
 
 # ---------------------------------------------------------------------- main
-def run_driver(docs, strict=False, fast=False):
+def run_driver(docs, strict=False, fast=False, fastu=False, fastc=False):
     args = ['lake', 'env', 'lean', '--run', 'test/Driver.lean']
     if strict:
         args.append('strict')
     if fast:
         args.append('fast')
+    if fastu:
+        args.append('fastu')
+    if fastc:
+        args.append('fastc')
     proc = subprocess.run(
         args, input='\x1e'.join(docs).encode('utf-8'), capture_output=True)
     if proc.returncode != 0:
         sys.exit('driver failed:\n' + proc.stderr.decode('utf-8', 'replace'))
-    return proc.stdout.decode('utf-8', 'surrogatepass').splitlines()
+    out = proc.stdout.decode('utf-8', 'surrogatepass').splitlines()
+    # One line per document keeps every zip below aligned.
+    if len(out) != len(docs):
+        sys.exit('driver returned %d lines for %d documents' % (len(out), len(docs)))
+    return out
 
 
 def main():
@@ -197,11 +205,24 @@ def main():
     fast_canon = run_driver(expected, fast=True)
     bad3 = sum(1 for want, out in zip(strict, fast_canon) if want != out)
     print('byte scanner (canonical texts): %d, %d mismatches' % (len(fast_canon), bad3))
+    # The unchecked scanner must accept every canonical text on its own; the
+    # checked entry point's fallback would otherwise hide incompleteness.
+    fastu_canon = run_driver(expected, fastu=True)
+    bad5 = sum(1 for want, out in zip(strict, fastu_canon) if want != out)
+    print('unchecked scanner (canonical texts): %d, %d mismatches' % (len(fastu_canon), bad5))
+    # The fallback-free checked path must accept the same canonical texts; it is
+    # the fast path minus the reference fallback.
+    fastc_canon = run_driver(expected, fastc=True)
+    bad6 = sum(1 for want, out in zip(strict, fastc_canon) if want != out)
+    print('checked scanner, no fallback (canonical texts): %d, %d mismatches' % (len(fastc_canon), bad6))
     strict_raw = run_driver(inputs, strict=True)
     fast_raw = run_driver(inputs, fast=True)
     bad4 = sum(1 for want, out in zip(strict_raw, fast_raw) if want != out)
     print('byte scanner (raw inputs): %d, %d mismatches' % (len(fast_raw), bad4))
-    sys.exit(1 if bad or bad2 or bad3 or bad4 or len(got) != len(cases)
+    fastc_raw = run_driver(inputs, fastc=True)
+    bad7 = sum(1 for want, out in zip(strict_raw, fastc_raw) if want != out)
+    print('checked scanner, no fallback (raw inputs): %d, %d mismatches' % (len(fastc_raw), bad7))
+    sys.exit(1 if bad or bad2 or bad3 or bad4 or bad5 or bad6 or bad7 or len(got) != len(cases)
              or len(strict) != len(cases) else 0)
 
 

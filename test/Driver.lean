@@ -22,10 +22,14 @@ def main (args : List String) : IO Unit := do
   let input ← (← IO.getStdin).readToEnd
   let strict := args.contains "strict"
   let fast := args.contains "fast"
+  let fastu := args.contains "fastu"
+  let fastc := args.contains "fastc"
   for part in splitOn '\x1e' input.toList do
     let s := String.ofList part
-    let result :=
-      if fast then (Fast.parse s.toUTF8).map Json.render
+    let result : Option String :=
+      if fastu then (Fast.parseUnchecked s.toUTF8).map Json.render
+      else if fastc then (Fast.parseChecked s.toUTF8).map Json.render
+      else if fast then (Fast.parse s.toUTF8).map Json.render
       else if strict then (parse s).map Json.render
       else canonicalize s
     match result with

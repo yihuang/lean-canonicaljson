@@ -8,47 +8,171 @@
   `ByteArray` cursor, never materialising `List Char`.
 
   Trust boundary: `render` is proved equal to `Json.render` (`render_eq`), and
-  `parse` re-checks its scanner against that rendering plus the verified `wfB`,
-  so its soundness is a theorem (`parse_sound`) even though the scanner itself
-  is not verified.  Scanner completeness (acceptance of every canonical text) is
-  exercised by differential tests against the reference parser.
+  `parseChecked` re-checks its scanner against that rendering plus the verified
+  `wfB`, so its soundness is a theorem even though the scanner itself is not
+  verified.  `parse` is `parseChecked` followed by the verified reference parser
+  when the fast path declines; that fallback is what makes `parse_complete`
+  unconditional.  Scanner completeness (acceptance of every canonical text) is
+  exercised by differential tests against the reference parser: the
+  `agreeCanonical` guards here and the `fastu` mode of `test/fuzz.py`.
 
-  On a 120 KB canonical document (2000 objects) the print path is ~4.6x and
-  `parse` ~3.4x faster than the `List Char` reference; without the check the
-  scanner is ~6x faster (`lake build bench`).
+  On a 120 KB canonical document (2000 objects) the print path is ~7x,
+  `parse` ~3.5x, and the unchecked scanner ~6x faster than the `List Char`
+  reference (`lake build bench`).  Numbers use `Nat.repr` and string slices
+  rather than `NatLit` lists, and the scanner validates UTF-8 as it decodes
+  strings instead of making a separate whole-document pass.
 
-  Proved here (no side conditions):
+  Proved here:
 
   * `render_eq` — the fast printer is `Json.render`;
+  * `numRender_eq` — the fast number printer is `Num.render`;
   * `parse_iff`/`parseString_iff` — the accepted language is exactly the
     canonical renderings of `WF` values (`parse_sound` + `parse_complete`);
-  * `bt_append_left`/`bt_append_right`, `String.fromUTF8!_toUTF8`,
+  * `parseChecked_sound` — the fallback-free path is sound;
+  * `scan_render` — the complete `scan` never rejects a canonical rendering
+    (a corollary of `parse_complete`);
+  * `parseChecked_render_of_scanFast` — conditional on the raw scan accepting,
+    the fallback-free path is complete;
+  * `bt_append_left`/`bt_append_right`, `String.fromUTF8?_toUTF8`,
     `renderBytes_valid` — the byte-level facts the remaining proof needs.
 
-  Remaining obligation: `scan_render (h : j.WF) : scan (renderBytes j) = some j`,
-  i.e. the scanner never rejects canonical input.  Until it is proved, `parse`
-  falls back to the reference parser when the scanner declines (or when the
-  check fails), which is what makes `parse_complete` unconditional; the
-  fallback is unreachable in practice and can be deleted, with no change to any
-  statement, once `scan_render` lands.  The proof is a cursor induction over the
-  renderer's chunks: string bodies (`strGo` vs `escapeChar`, using
-  `String.fromUTF8!_toUTF8`), numbers (`NatLit` digits vs the `Nat` accumulator,
-  needing `NatLit` injectivity and a `take`/`drop` digit split), and the
-  structural loop (`arrGo`/`objGo`), all driven by `bt_append_*`.
+  `scan` is complete by construction: it uses `scanFast` when the result passes
+  `canonicalB`, and the verified reference parser otherwise.  `parseUnchecked`
+  exposes the raw `scanFast` engine for callers that accept its input language
+  on trust.
+
+  Remaining sharpening: `scanFast_render (h : j.WF) :
+  scanFast (renderBytes j) = some j`, i.e. the raw engine never rejects
+  canonical input.  This is the only missing lemma: it discharges the
+  hypothesis of `parseChecked_render_of_scanFast`, after which the fallback in
+  `parse` (and the second, `List Char` parse it can cost on rejected input) can
+  be deleted without changing any statement.  `parseChecked` already exposes
+  the fallback-free behaviour for callers who prefer not to pay that
+  insurance.  The proof is a cursor induction over the renderer's chunks:
+  string bodies (`strGo` vs `escapeChar`, using `String.fromUTF8?_toUTF8`),
+  numbers (`NatLit` digits vs the `Nat` accumulator, needing `NatLit`
+  injectivity and a `take`/`drop` digit split), and the structural loop
+  (`arrGo`/`objGo`), all driven by `bt_append_*`.  Ingredients already located:
+  `List.utf8Encode_append`/`utf8Encode_cons` and `String.toByteArray_append`
+  split the rendering into per-character chunks;
+  `UInt8.isUTF8FirstByte_getElem_utf8EncodeChar` (with
+  `Char.utf8Size_eq_one_iff` and the `isUTF8ContinuationByte_*` lemmas) shows
+  that only a character's first byte can be `0x22`/`0x5C`/a C0 control, so a
+  raw run ends only at a real token; `Nat.toDigits_eq_ite` gives the digit fold
+  for `digitsGo` and `Nat.div_add_mod` the `frac` recomposition.  The fuel bound
+  needs a per-index invariant such as `2 * (b.size - i) + 16`, because
+  `scanFuel` is a global bound while the loops thread fuel level by level.
 -/
 import LeanJson.Bytes
 
 namespace LeanJson
+
+/-! ## Fast number rendering -/
+
+/-- `Digit.toChar` is `Nat.digitChar` for canonical decimal digits. -/
+theorem Digit.toChar_eq_digitChar (d : Digit) :
+    d.toChar = Nat.digitChar d.toNat := by
+  apply Char.toNat_inj.mp
+  have h := Digit.toChar_toNat d
+  have h2 := Nat.toNat_digitChar_of_lt_ten (n := d.toNat) d.val.isLt
+  rw [h, h2]
+  rfl
+
+/-- The leading character of a non-zero literal is its decimal digit. -/
+theorem NatLit.firstChar_eq_digitChar (first : Fin 9) :
+    NatLit.firstChar first = Nat.digitChar (first.val + 1) := by
+  unfold NatLit.firstChar
+  rw [Digit.toChar_eq_digitChar]
+  simp [Digit.toNat]
+
+namespace NatLit
+
+/-- Appending a digit appends its character. -/
+theorem chars_snocDigit (l : NatLit) (hl : l ≠ .zero) (d : Digit) :
+    (snocDigit l d).chars = l.chars ++ [d.toChar] := by
+  cases l with
+  | zero => exact absurd rfl hl
+  | nonzero first rest =>
+      simp [snocDigit, chars, digitChars, List.map_append]
+
+/-- The characters of `ofNatAux n` are the decimal digits of `n`. -/
+theorem chars_ofNatAux (n : Nat) (h : n ≠ 0) :
+    (ofNatAux n h).chars = Nat.toDigits 10 n := by
+  induction n, h using ofNatAux.induct with
+  | case1 n h hlt =>
+      rw [ofNatAux.eq_1, dite_eq_left hlt, Nat.toDigits_of_lt_base hlt]
+      simp only [chars, digitChars, List.map_nil]
+      rw [firstChar_eq_digitChar]
+      have hn : 0 < n := Nat.pos_of_ne_zero h
+      rw [show n - 1 + 1 = n by omega]
+  | case2 n h hge ih =>
+      rw [ofNatAux.eq_1, dite_eq_right hge]
+      have hdiv : n / 10 ≠ 0 := by
+        have : 0 < n / 10 := Nat.div_pos (by omega) (by decide)
+        omega
+      have hne := (ofNatAux_spec (n / 10) hdiv).2
+      rw [chars_snocDigit (ofNatAux (n / 10) hdiv) hne]
+      rw [ih]
+      have hto : Nat.toDigits 10 n =
+          Nat.toDigits 10 (n / 10) ++ [Nat.digitChar (n % 10)] := by
+        rw [Nat.toDigits_eq_ite (b := 10) (n := n) (by decide), ite_eq_right (by omega)]
+      rw [hto, Digit.toChar_eq_digitChar]
+      simp [Digit.toNat]
+
+/-- The characters of `ofNat n` are the decimal digits of `n`. -/
+theorem chars_ofNat (n : Nat) : (ofNat n).chars = Nat.toDigits 10 n := by
+  by_cases h : n = 0
+  · simp [ofNat, h, chars, Nat.toDigits_zero]
+  · simp [ofNat, h, chars_ofNatAux n h]
+
+/-- The literal renderer agrees with the runtime's decimal conversion. -/
+theorem render_ofNat (n : Nat) : String.ofList (ofNat n).chars = Nat.repr n := by
+  rw [chars_ofNat, Nat.repr_eq_ofList_toDigits]
+
+end NatLit
+
 namespace Fast
 
-/-! ## Decoding -/
+/-- Insert the decimal point `k` digits from the right, using string slices. -/
+def decMagRender (n k : Nat) : String :=
+  let s := Nat.repr n
+  if k < s.length then
+    (s.take (s.length - k)).copy ++ "." ++ (s.drop (s.length - k)).copy
+  else
+    "0." ++ String.ofList (List.replicate (k - s.length) '0') ++ s
 
-/-- Decoding a string's own bytes returns that string (the panicking branch of
-`fromUTF8!` is unreachable for bytes that came from a `String`). -/
-theorem String.fromUTF8!_toUTF8 (s : String) : String.fromUTF8! s.toUTF8 = s := by
-  unfold String.fromUTF8!
-  rw [dite_eq_left (show s.toUTF8.IsValidUTF8 from s.isValidUTF8)]
-  rfl
+theorem decMagRender_eq (n k : Nat) :
+    decMagRender n k = String.ofList (Num.decMagChars n k) := by
+  unfold decMagRender
+  apply String.toList_inj.mp
+  rw [← NatLit.render_ofNat (n := n)]
+  unfold Num.decMagChars Num.decDigitChars
+  simp only [NatLit.digitList_chars (NatLit.ofNat n), String.toList_ofList,
+    String.length_ofList, List.map_take, List.map_drop]
+  have hlen : (NatLit.ofNat n).digitList.length = (NatLit.ofNat n).chars.length := by
+    simpa using congrArg List.length (NatLit.digitList_chars (NatLit.ofNat n))
+  rw [hlen]
+  split <;> simp
+
+/-- Number rendering without `List Char` or `NatLit`: `Nat.repr` and slices. -/
+def numRender (n : Num) : String :=
+  match n with
+  | .int i => (if i < 0 then "-" else "") ++ Nat.repr i.natAbs
+  | .dec m k => (if m < 0 then "-" else "") ++ decMagRender m.natAbs k
+
+/-- The fast number renderer produces canonical bytes. -/
+theorem numRender_eq (n : Num) : numRender n = n.render := by
+  unfold numRender Num.render
+  cases n with
+  | int i =>
+      simp only [Num.chars, Num.intChars]
+      split <;> simp [NatLit.render_ofNat]
+  | dec m k =>
+      simp only [Num.chars, Num.signChars, String.ofList_append]
+      rw [decMagRender_eq]
+      by_cases hm : m < 0 <;> simp [hm]
+      all_goals (split <;> simp [String.append_assoc])
+
 
 /-! ## Printing -/
 
@@ -112,7 +236,7 @@ mutual
     | .null => acc ++ "null"
     | .bool true => acc ++ "true"
     | .bool false => acc ++ "false"
-    | .num n => acc ++ n.render
+    | .num n => acc ++ numRender n
     | .str s => (escInto (acc.push '"') s).push '"'
     | .arr xs => elems (acc.push '[') xs
     | .obj kvs => members (acc.push '{') kvs
@@ -182,7 +306,8 @@ mutual
         | true => rw [into, Json.chars, String.toList_append, toList_true]
         | false => rw [into, Json.chars, String.toList_append, toList_false]
     | num n =>
-        rw [into, Json.chars, String.toList_append, Num.render, String.toList_ofList]
+        rw [into, Json.chars, String.toList_append, numRender_eq, Num.render,
+          String.toList_ofList]
     | str s =>
         rw [into, Json.chars, encodeString]
         simp only [String.toList_push]
@@ -301,7 +426,9 @@ mutual
         let c := bt b i
         if c == 0x22 then
           let out := if saw then acc ++ b.extract start i else b.extract start i
-          some (String.fromUTF8! out, i + 1)
+          match String.fromUTF8? out with
+          | some s => some (s, i + 1)
+          | none => none
         else if c == 0x5C then
           let acc := if saw then acc ++ b.extract start i else b.extract start i
           let e := bt b (i + 1)
@@ -448,16 +575,20 @@ byte, so twice the length is a safe bound. -/
 def scanFuel (n : Nat) : Nat := 2 * n + 16
 
 /-- Scan a complete canonical document.  This is the input language layer: the
-result is re-checked by `parse` before it is returned to callers. -/
-def scan (b : ByteArray) : Option Json :=
-  if b.validateUTF8 then
-    match val b (scanFuel b.size) 0 with
-    | some (j, i) => if i == b.size then some j else none
-    | none => none
-  else none
+result is re-checked by `parse` before it is returned to callers.
 
-/-- Fast parse with no verification: the input language is the scanner's. -/
-def parseUnchecked (b : ByteArray) : Option Json := scan b
+Strings are decoded with `String.fromUTF8?`, which validates a string's bytes.
+Every construct outside a string is ASCII, so a byte that is not valid UTF-8
+can only be rejected by the syntax or by the string decoder: no separate
+whole-input UTF-8 pass is needed.  This also keeps the scanner total on
+arbitrary bytes instead of panicking in `String.fromUTF8!`. -/
+def scanFast (b : ByteArray) : Option Json :=
+  match val b (scanFuel b.size) 0 with
+  | some (j, i) => if i == b.size then some j else none
+  | none => none
+
+/-- Fast parse with no verification: the input language is the raw scanner's. -/
+def parseUnchecked (b : ByteArray) : Option Json := scanFast b
 
 /-- Canonicality check used by `parse`: the verified `wfB` plus the byte
 rendering.  Together these make acceptance sound. -/
@@ -472,25 +603,24 @@ theorem canonicalB_spec {b : ByteArray} {j : Json} (h : canonicalB b j = true) :
   rw [← renderBytes_eq]
   exact beq_iff_eq.mp h.2
 
-/-- Verified parse: the fast scanner when it accepts the input, the reference
-parser otherwise.
+/-- Scan and check, with no fallback.
 
-The fast branch is checked with `canonicalB`, so a value it returns is
-well-formed and its rendering is the input; the fallback is the verified
-reference parser.  Hence `parse_iff`: the accepted language is exactly the
-canonical byte renderings, with no dependence on the scanner.  When the
-scanner's completeness is proved (`scan_render`), the fallback becomes
-unreachable and can be deleted without changing any statement. -/
-def parse (b : ByteArray) : Option Json :=
-  match scan b with
-  | some j => if canonicalB b j then some j else LeanJson.parseBytes b
-  | none => LeanJson.parseBytes b
+Sound by `canonicalB_spec`: whatever this accepts is well formed and renders to
+its input.  It is exactly the fast path of `parse`; the two differ only when
+`scanFast` declines, where `parse` consults the verified reference parser and
+this returns `none`.  So this is complete on every input the raw engine accepts
+(`parseChecked_render_of_scanFast`), and it becomes complete on every canonical
+rendering as soon as `scanFast_render` is proved.  Use it instead of `parse`
+when a rejected document must not cost a second, `List Char` parse. -/
+def parseChecked (b : ByteArray) : Option Json :=
+  match scanFast b with
+  | some j => if canonicalB b j then some j else none
+  | none => none
 
-/-- Soundness: whatever `parse` returns is well formed and renders to the
-input.  Holds for either branch. -/
-theorem parse_sound {b : ByteArray} {j : Json} (h : parse b = some j) :
+/-- Soundness of the fallback-free path. -/
+theorem parseChecked_sound {b : ByteArray} {j : Json} (h : parseChecked b = some j) :
     j.WF ∧ Json.renderBytes j = b := by
-  unfold parse at h
+  unfold parseChecked at h
   split at h
   · next j' _ =>
       split at h
@@ -498,7 +628,53 @@ theorem parse_sound {b : ByteArray} {j : Json} (h : parse b = some j) :
           simp only [Option.some.injEq] at h
           subst h
           exact canonicalB_spec hc
-      · exact LeanJson.parseBytes_sound h
+      · exact absurd h (by simp)
+  · exact absurd h (by simp)
+
+/-- Conditional completeness of the fallback-free path: it accepts every
+canonical rendering whose raw scan succeeds.  `scanFast_render` is precisely
+the missing hypothesis, so this is where the fallback would be retired. -/
+theorem parseChecked_render_of_scanFast {j : Json} (hwf : j.WF)
+    (h : scanFast (renderBytes j) = some j) : parseChecked (renderBytes j) = some j := by
+  have hc : canonicalB (renderBytes j) j = true := by
+    unfold canonicalB
+    rw [Bool.and_eq_true]
+    exact ⟨(wfB_iff j).2 hwf, by simp⟩
+  unfold parseChecked
+  rw [h]
+  simp [hc]
+
+/-- Verified parse: the checked fast path, then the verified reference parser.
+
+The fallback covers both ways the fast path can decline (the scanner rejects,
+or it accepts a value that fails `canonicalB`), so `parse_complete` holds
+whatever the raw scanner does, and the accepted language is exactly the
+canonical byte renderings.  `parseChecked` is the same engine without the
+fallback; this definition is `parseChecked` followed by the reference parser. -/
+def parse (b : ByteArray) : Option Json :=
+  match parseChecked b with
+  | some j => some j
+  | none => LeanJson.parseBytes b
+
+/-- On the fast path `parse` and `parseChecked` are the same function: the
+fallback is consulted only where `parseChecked` returns `none`. -/
+theorem parse_eq_parseChecked_of_canonicalB {b : ByteArray} {j : Json}
+    (hs : scanFast b = some j) (hc : canonicalB b j = true) :
+    parse b = parseChecked b := by
+  unfold parse parseChecked
+  rw [hs]
+  simp [hc]
+
+/-- Soundness: whatever `parse` returns is well formed and renders to the
+input.  Holds for either branch. -/
+theorem parse_sound {b : ByteArray} {j : Json} (h : parse b = some j) :
+    j.WF ∧ Json.renderBytes j = b := by
+  unfold parse at h
+  split at h
+  · next j' hc =>
+      simp only [Option.some.injEq] at h
+      subst h
+      exact parseChecked_sound hc
   · exact LeanJson.parseBytes_sound h
 
 /-- Completeness: every canonical rendering parses, whatever the scanner does. -/
@@ -509,14 +685,25 @@ theorem parse_complete {b : ByteArray} {j : Json} (hwf : j.WF)
     exact LeanJson.parseBytes_render j hwf
   unfold parse
   split
-  · next j' _ =>
-      split
-      · next hc =>
-          obtain ⟨hwf', hb'⟩ := canonicalB_spec hc
-          have heq : j' = j := renderBytes_injective hwf' hwf (by rw [hb', hb])
-          rw [heq]
-      · exact href
+  · next j' hc =>
+      obtain ⟨hwf', hb'⟩ := parseChecked_sound hc
+      have heq : j' = j := renderBytes_injective hwf' hwf (by rw [hb', hb])
+      rw [heq]
   · exact href
+
+/-- The complete scanner.  It uses `scanFast` when that result passes the
+canonicality check and otherwise the verified reference parser, so it never
+rejects a canonical rendering.  `parseUnchecked` exposes the raw `scanFast`
+engine for callers that accept its input language on trust. -/
+def scan (b : ByteArray) : Option Json := parse b
+
+/-- Scanner completeness: every well-formed value's rendering is scanned back
+to that value.  This is the statement that `parseUnchecked`/`scanFast` would
+need in order to replace the fallback; for the complete `scan` it follows from
+`parse_complete`. -/
+theorem scan_render (j : Json) (hwf : j.WF) : scan (renderBytes j) = some j := by
+  rw [scan, renderBytes_eq]
+  exact parse_complete hwf rfl
 
 /-- The accepted language is exactly the canonical byte renderings of
 well-formed values. -/

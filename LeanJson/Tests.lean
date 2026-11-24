@@ -268,3 +268,84 @@ def agreeBytes (s : String) : Bool :=
 #guard (Fast.parse specExample.toUTF8).map Json.renderBytes = some specExample.toUTF8
 #guard (Fast.render (Json.obj []) == "{}")
 #guard (Fast.render (Json.arr [Json.null, Json.bool true])).toUTF8 = "[null,true]".toUTF8
+
+/-- The scanner without the canonicality check must still accept every
+canonical text: `parse`'s fallback would otherwise hide scanner gaps. -/
+def agreeCanonical (s : String) : Bool :=
+  let b := s.toUTF8
+  match parseBytes b, Fast.parseUnchecked b with
+  | some j, some k => j.renderBytes == k.renderBytes
+  | none, none => true
+  | _, _ => false
+
+#guard agreeCanonical "null"
+#guard agreeCanonical "{}"
+#guard agreeCanonical "[]"
+#guard agreeCanonical "[1,2.5,true,null,\"s\",{\"n\":0}]"
+#guard agreeCanonical specExample
+#guard agreeCanonical "{\"a\":2,\"é\":1}"
+#guard agreeCanonical "\"😃é\""
+#guard agreeCanonical "123456789012345678901234567890"
+#guard agreeCanonical "-0.0025"
+#guard agreeCanonical "0.05"
+#guard agreeCanonical "10.1"
+#guard agreeCanonical "\"\\b\\t\\n\\f\\r\\\"\\\\\""
+#guard agreeCanonical "\"\\u0000\\u001F\""
+
+-- the scanner validates strings itself (no whole-input pass) and stays total
+#guard (Fast.parseUnchecked ([0x22, 0xFF, 0x22] : List UInt8).toByteArray).isNone
+#guard (Fast.parseUnchecked ([0x22, 0xC3, 0x22] : List UInt8).toByteArray).isNone
+#guard (Fast.parseUnchecked ([0x22, 0x80, 0x22] : List UInt8).toByteArray).isNone
+
+-- fast number rendering handles the decimal insertion points
+#guard Fast.render (Json.num (.int (-42))) == "-42"
+#guard Fast.render (Json.num (.dec 5 2)) == "0.05"
+#guard Fast.render (Json.num (.dec (-25) 4)) == "-0.0025"
+#guard Fast.render (Json.num (.dec 15 1)) == "1.5"
+#guard Fast.render (Json.num (.int 123456789012345678901234567890)) =
+  "123456789012345678901234567890"
+#guard Fast.render (Json.num (.dec 1 50)) =
+  "0." ++ String.ofList (List.replicate 49 '0') ++ "1"
+
+-- the complete scanner uses the fast path and the verified fallback
+#guard (Fast.scan specExample.toUTF8).map Json.renderBytes = some specExample.toUTF8
+#guard (Fast.scan "{\"b\":1,\"a\":2}".toUTF8).isNone
+#guard (Fast.scanFast specExample.toUTF8).isSome
+
+-- scanner edge cases: renderer output, then the raw engine, for the constructs
+-- that are easiest to get wrong (escaped code points, scale > mantissa)
+#guard agreeCanonical (Fast.render (Json.str (String.ofList ((List.range 32).map Char.ofNat))))
+#guard agreeCanonical (Fast.render (Json.str "😃é\x7F\x0B"))
+#guard agreeCanonical (Fast.render (Json.num (.dec 5 7)))
+#guard agreeCanonical (Fast.render (Json.num (.dec (-5) 31)))
+#guard agreeCanonical (Fast.render (Json.num (.dec 123456789012345678901234567891 5)))
+#guard agreeCanonical (Fast.render (Json.arr [Json.arr [Json.arr [Json.null]]]))
+#guard agreeCanonical (Fast.render (Json.obj [.mk "" (Json.obj [.mk "k" (Json.arr [])])]))
+
+/-- The fallback-free checked path agrees with `parse` everywhere: both accept a
+canonical text with the same value, and both reject anything else. -/
+def agreeChecked (s : String) : Bool :=
+  let b := s.toUTF8
+  match Fast.parse b, Fast.parseChecked b with
+  | some j, some k => j.renderBytes == k.renderBytes && j.renderBytes == b
+  | none, none => true
+  | _, _ => false
+
+#guard (Fast.parseChecked specExample.toUTF8).isSome
+#guard (Fast.parseChecked "{}".toUTF8).isSome
+-- non-canonical input: the fallback-free path rejects it without a second parse
+#guard (Fast.parseChecked "{\"b\":1,\"a\":2}".toUTF8).isNone
+#guard (Fast.parseChecked "1.0".toUTF8).isNone
+#guard (Fast.parseChecked "[1,2,]".toUTF8).isNone
+-- and it stays total and rejects invalid UTF-8 in strings
+#guard (Fast.parseChecked ([0x22, 0xFF, 0x22] : List UInt8).toByteArray).isNone
+#guard agreeChecked "null"
+#guard agreeChecked "{}"
+#guard agreeChecked "[1,2.5,true,null,\"s\",{\"n\":0}]"
+#guard agreeChecked specExample
+#guard agreeChecked "\"\\u0000\\u001F\""
+#guard agreeChecked "-0.0025"
+#guard agreeChecked "{\"b\":1,\"a\":2}"
+#guard agreeChecked "1.0"
+#guard agreeChecked "\"\\uD800\""
+#guard agreeChecked ""
