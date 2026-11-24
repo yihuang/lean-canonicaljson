@@ -23,23 +23,26 @@
     (`digitsGo_snd_ge`, `frac_snd_ge`, `num_snd_ge`, `isDigit_false_lt`,
     `not_digit_beq_30`, `not_digit_range`).
 
-  What remains (the missing link is item 1; items 2 and 3 are bookkeeping):
+  Also proved: the number fragment for an *embedded* number,
+  `num_render_go_tail` (the reader on `pre ++ renderBytes (.num n) ++ post`
+  where `post` starts with a delimiter), via the agreement lemmas
+  `digitsGo_congr`/`frac_congr`/`num_congr`; and the induction motives
+  `ValOk`/`ElemsOk`/`MembersOk` together with the stop conditions
+  (`StopByte`, `StopOk`, `stopOk_empty`, `stopOk_cons`).
 
-  1. `num_render_go_tail`: the number reader on a rendering that is followed by
-     a delimiter byte (`,` `]` `}`) or by end of input.  Plan: with
-     `M = pre.size + (renderBytes j).size`, the two arrays
-     `pre ++ renderBytes (.num n)` and `pre ++ renderBytes (.num n) ++ post`
-     agree below `M`, and at `M` both bytes are "stops" for the number readers
-     (`isDigit = false`, not `-`, not `.`).  An induction on the fuel gives
-     `digitsGo_congr` / `frac_congr` / `num_congr`, from which the tail lemma
-     follows with `num_render_go`.
-  2. The mutual structural induction over `Json.rec` with motives
-     `ValOk`/`ElemsOk`/`MembersOk` (arbitrary prefix and suffix, fuel bound
-     `valFuel`/`elemsFuelB`/`membersFuelB`), giving `val_render_go_all` and the
-     peeled-off `val_render_go`; the `.str` case uses `strAt_render`, the `.num`
-     case uses item 1, the `.arr`/`.obj` cases use the loop motives.
-  3. `scanFast_render` from `val_render_go`: `valFuel j ≤ scanFuel size - 1` by
-     `valFuel_le`, then `scanFast`'s final index check.
+  What remains:
+
+  1. `Num.chars_head`: the first character of `n.chars` is `-` or a decimal
+     digit (needed to show that `val` takes its number branch).  For `.int` use
+     `intChars_eq`/`toDigits_decomp`; for `.dec` use `decMagChars_eq` (leading
+     digit of the `take`, or the padding `'0'`).
+  2. The mutual `Json.rec` induction with motives `ValOk`/`ElemsOk`/`MembersOk`
+     giving `val_render_go_all` and the peeled-off `val_render_go`; the `.str`
+     case uses `strAt_render`, the `.num` case uses `num_render_go_tail` (plus
+     item 1), the `.arr`/`.obj` cases use the loop motives.
+  3. `scanFast_render`: `valFuel_le` gives `valFuel j ≤ scanFuel size - 1`, then
+     `val_render_go` (with `stopOk_empty` at the top level) and `scanFast`'s
+     final index check.
 
   No `sorry`/`admit`/`axiom`.
 -/
