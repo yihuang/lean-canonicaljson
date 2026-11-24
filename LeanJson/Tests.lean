@@ -270,7 +270,8 @@ def agreeBytes (s : String) : Bool :=
 #guard (Fast.render (Json.arr [Json.null, Json.bool true])).toUTF8 = "[null,true]".toUTF8
 
 /-- The scanner without the canonicality check must still accept every
-canonical text: `parse`'s fallback would otherwise hide scanner gaps. -/
+canonical text: comparing against the reference parser would otherwise hide
+scanner gaps. -/
 def agreeCanonical (s : String) : Bool :=
   let b := s.toUTF8
   match parseBytes b, Fast.parseUnchecked b with
@@ -307,7 +308,7 @@ def agreeCanonical (s : String) : Bool :=
 #guard Fast.render (Json.num (.dec 1 50)) =
   "0." ++ String.ofList (List.replicate 49 '0') ++ "1"
 
--- the complete scanner uses the fast path and the verified fallback
+-- the complete scanner uses the checked fast path
 #guard (Fast.scan specExample.toUTF8).map Json.renderBytes = some specExample.toUTF8
 #guard (Fast.scan "{\"b\":1,\"a\":2}".toUTF8).isNone
 #guard (Fast.scanFast specExample.toUTF8).isSome
@@ -333,7 +334,7 @@ def agreeChecked (s : String) : Bool :=
 
 #guard (Fast.parseChecked specExample.toUTF8).isSome
 #guard (Fast.parseChecked "{}".toUTF8).isSome
--- non-canonical input: the fallback-free path rejects it without a second parse
+-- non-canonical input: the checked path rejects it without a second parse
 #guard (Fast.parseChecked "{\"b\":1,\"a\":2}".toUTF8).isNone
 #guard (Fast.parseChecked "1.0".toUTF8).isNone
 #guard (Fast.parseChecked "[1,2,]".toUTF8).isNone
