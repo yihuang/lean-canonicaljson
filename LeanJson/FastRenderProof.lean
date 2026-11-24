@@ -445,3 +445,208 @@ theorem num_snd_ge (b : ByteArray) (F i : Nat) (n : Num) (j : Nat)
           · rw [if_neg hr] at h; exact absurd h (by simp)
 namespace LeanJson.Fast
 
+
+/-! ## The number reader on an embedded number -/
+
+theorem bt_end_ff (Y : ByteArray) : bt Y Y.size = 0xFF := by
+  rw [bt_of_ge (by omega)]
+
+/-- The byte at the end of `Y` (as seen from `Y ++ post`) is a valid stopping
+point for the number readers. -/
+def StopOk (Y post : ByteArray) : Prop :=
+  isDigit (bt (Y ++ post) Y.size) = false ∧ bt (Y ++ post) Y.size ≠ 0x2E ∧
+    bt (Y ++ post) Y.size ≠ 0x2D
+
+theorem bt_end_isDigit (Y : ByteArray) : isDigit (bt Y Y.size) = false := by
+  rw [bt_end_ff]; exact not_isDigit_ff
+
+theorem bt_end_ne_dot (Y : ByteArray) : bt Y Y.size ≠ 0x2E := by
+  rw [bt_end_ff]; decide
+
+theorem bt_end_ne_dash (Y : ByteArray) : bt Y Y.size ≠ 0x2D := by
+  rw [bt_end_ff]; decide
+
+theorem bt_end_beq_dash (Y : ByteArray) : (bt Y Y.size == 0x2D) = false := by
+  rw [bt_end_ff]; decide
+
+theorem bt_end_beq_30 (Y : ByteArray) : (bt Y Y.size == 0x30) = false := by
+  rw [bt_end_ff]; decide
+
+theorem bt_end_range (Y : ByteArray) :
+    (decide (0x31 ≤ bt Y Y.size) && decide (bt Y Y.size ≤ 0x39)) = false := by
+  rw [bt_end_ff]; decide
+
+theorem digitsGo_congr (Y post : ByteArray) (F i acc v j : Nat)
+    (his : isDigit (bt (Y ++ post) Y.size) = false)
+    (h1 : digitsGo Y F i acc = (v, j)) (hij : i ≤ j) (hj : j ≤ Y.size) :
+    digitsGo (Y ++ post) F i acc = (v, j) := by
+  induction F generalizing i acc v j with
+  | zero =>
+      rw [digitsGo.eq_1] at h1
+      rw [digitsGo.eq_1]
+      exact h1
+  | succ F ih =>
+      rw [digitsGo.eq_2] at h1
+      rw [digitsGo.eq_2]
+      rcases Nat.lt_or_ge i Y.size with hi | hi
+      · have hbe : bt (Y ++ post) i = bt Y i := bt_append_left hi
+        rw [hbe]
+        by_cases hd : isDigit (bt Y i) = true
+        · rw [if_pos hd] at h1 ⊢
+          have hij' : i + 1 ≤ j := digitsGo_snd_ge Y F (i + 1) (acc * 10 + (bt Y i - 0x30).toNat) v j h1
+          exact ih (i + 1) (acc * 10 + (bt Y i - 0x30).toNat) v j h1 hij' hj
+        · rw [if_neg hd] at h1 ⊢
+          exact h1
+      · have hie : i = Y.size := by omega
+        rw [hie] at h1 ⊢
+        rw [bt_end_isDigit Y] at h1
+        rw [his]
+        simp only [Bool.false_eq_true, if_false] at h1 ⊢
+        exact h1
+
+theorem frac_congr (Y post : ByteArray) (F i : Nat) (neg : Bool) (ip : Nat)
+    (n : Num) (j : Nat)
+    (hs : StopOk Y post)
+    (h1 : frac Y F i neg ip = some (n, j)) (hij : i ≤ j) (hj : j ≤ Y.size) :
+    frac (Y ++ post) F i neg ip = some (n, j) := by
+  cases F with
+  | zero => rw [frac.eq_1] at h1; exact absurd h1 (by simp)
+  | succ F =>
+      rw [frac.eq_2] at h1
+      rw [frac.eq_2]
+      rcases Nat.lt_or_ge i Y.size with hi | hi
+      · have hbe : bt (Y ++ post) i = bt Y i := bt_append_left hi
+        rw [hbe]
+        by_cases hdot : bt Y i = 0x2E
+        · rw [if_pos (beq_iff_eq.mpr hdot)] at h1 ⊢
+          rcases Nat.lt_or_ge (i + 1) Y.size with hi2 | hi2
+          · have hbe2 : bt (Y ++ post) (i + 1) = bt Y (i + 1) := bt_append_left hi2
+            rw [hbe2]
+            by_cases hd : isDigit (bt Y (i + 1)) = true
+            · rw [if_pos hd] at h1 ⊢
+              cases hgo : digitsGo Y F (i + 1) 0 with
+              | mk fp jj =>
+                  rw [hgo] at h1
+                  dsimp only at h1
+                  by_cases hmod : (ip * 10 ^ (jj - (i + 1)) + fp) % 10 == 0
+                  · rw [if_pos hmod] at h1; exact absurd h1 (by simp)
+                  · rw [if_neg hmod] at h1
+                    simp only [Option.some.injEq, Prod.mk.injEq] at h1
+                    have hjj : jj ≤ Y.size := by rw [h1.2]; exact hj
+                    have hijj : i + 1 ≤ jj := digitsGo_snd_ge Y F (i + 1) 0 fp jj hgo
+                    have hgo2 := digitsGo_congr Y post F (i + 1) 0 fp jj hs.1 hgo hijj hjj
+                    rw [hgo2]
+                    dsimp only
+                    rw [if_neg hmod]
+                    simp only [Option.some.injEq, Prod.mk.injEq]
+                    exact h1
+            · rw [if_neg hd] at h1 ⊢
+              exact h1
+          · have hie : i + 1 = Y.size := by omega
+            rw [hie] at h1 ⊢
+            rw [bt_end_isDigit Y] at h1
+            rw [hs.1]
+            simp only [Bool.false_eq_true, if_false] at h1 ⊢
+            exact h1
+        · rw [if_neg (by intro hh; exact hdot (beq_iff_eq.mp hh))] at h1 ⊢
+          exact h1
+      · have hie : i = Y.size := by omega
+        rw [hie] at h1 ⊢
+        rw [if_neg (by intro hh; exact bt_end_ne_dot Y (beq_iff_eq.mp hh))] at h1
+        rw [if_neg (by intro hh; exact hs.2.1 (beq_iff_eq.mp hh))]
+        exact h1
+
+
+theorem beq_false_of_ne {a b : UInt8} (h : a ≠ b) : (a == b) = false :=
+  Bool.eq_false_iff.mpr (fun hh => h (beq_iff_eq.mp hh))
+
+theorem num_congr (Y post : ByteArray) (F i : Nat) (n : Num) (j : Nat)
+    (hs : StopOk Y post)
+    (h1 : num Y F i = some (n, j)) (hij : i ≤ j) (hj : j ≤ Y.size) :
+    num (Y ++ post) F i = some (n, j) := by
+  cases F with
+  | zero => rw [num.eq_1] at h1; exact absurd h1 (by simp)
+  | succ F =>
+      rw [num.eq_2] at h1
+      rw [num.eq_2]
+      dsimp only at h1 ⊢
+      rcases Nat.lt_or_ge i Y.size with hi | hi
+      · have hi1 : bt Y i = bt (Y ++ post) i := (bt_append_left hi).symm
+        rw [hi1] at h1
+        by_cases hdash : (bt (Y ++ post) i == 0x2D) = true
+        · rw [if_pos hdash] at h1 ⊢
+          rcases Nat.lt_or_ge (i + 1) Y.size with hi2 | hi2
+          · have hi2' : bt Y (i + 1) = bt (Y ++ post) (i + 1) := (bt_append_left hi2).symm
+            rw [hi2'] at h1
+            by_cases h30 : (bt (Y ++ post) (i + 1) == 0x30) = true
+            · rw [if_pos h30] at h1 ⊢
+              exact frac_congr Y post F (i + 1 + 1) (bt (Y ++ post) i == 0x2D) 0 n j hs h1
+                (frac_snd_ge Y F (i + 1 + 1) (bt (Y ++ post) i == 0x2D) 0 n j h1) hj
+            · rw [if_neg h30] at h1 ⊢
+              by_cases hr : (decide (0x31 ≤ bt (Y ++ post) (i + 1)) &&
+                  decide (bt (Y ++ post) (i + 1) ≤ 0x39)) = true
+              · rw [if_pos hr] at h1 ⊢
+                cases hgo : digitsGo Y F (i + 1) 0 with
+                | mk fp jj =>
+                    rw [hgo] at h1
+                    dsimp only at h1
+                    have hjj : jj ≤ Y.size := by
+                      have := frac_snd_ge Y F jj (bt (Y ++ post) i == 0x2D) fp n j h1
+                      omega
+                    have hijj : i + 1 ≤ jj := digitsGo_snd_ge Y F (i + 1) 0 fp jj hgo
+                    have hgo2 := digitsGo_congr Y post F (i + 1) 0 fp jj hs.1 hgo hijj hjj
+                    rw [hgo2]
+                    dsimp only
+                    exact frac_congr Y post F jj (bt (Y ++ post) i == 0x2D) fp n j hs h1
+                      (frac_snd_ge Y F jj (bt (Y ++ post) i == 0x2D) fp n j h1) hj
+              · rw [if_neg hr] at h1 ⊢
+                exact absurd h1 (by simp)
+          · have hie : i + 1 = Y.size := by omega
+            rw [hie] at h1
+            rw [bt_end_beq_30 Y, bt_end_range Y] at h1
+            simp only [Bool.false_eq_true, if_false] at h1
+            exact absurd h1 (by simp)
+        · rw [if_neg hdash] at h1 ⊢
+          rw [hi1] at h1
+          by_cases h30 : (bt (Y ++ post) i == 0x30) = true
+          · rw [if_pos h30] at h1 ⊢
+            exact frac_congr Y post F (i + 1) (bt (Y ++ post) i == 0x2D) 0 n j hs h1
+              (frac_snd_ge Y F (i + 1) (bt (Y ++ post) i == 0x2D) 0 n j h1) hj
+          · rw [if_neg h30] at h1 ⊢
+            by_cases hr : (decide (0x31 ≤ bt (Y ++ post) i) &&
+                decide (bt (Y ++ post) i ≤ 0x39)) = true
+            · rw [if_pos hr] at h1 ⊢
+              cases hgo : digitsGo Y F i 0 with
+              | mk fp jj =>
+                  rw [hgo] at h1
+                  dsimp only at h1
+                  have hjj : jj ≤ Y.size := by
+                    have := frac_snd_ge Y F jj (bt (Y ++ post) i == 0x2D) fp n j h1
+                    omega
+                  have hijj : i ≤ jj := digitsGo_snd_ge Y F i 0 fp jj hgo
+                  have hgo2 := digitsGo_congr Y post F i 0 fp jj hs.1 hgo hijj hjj
+                  rw [hgo2]
+                  dsimp only
+                  exact frac_congr Y post F jj (bt (Y ++ post) i == 0x2D) fp n j hs h1
+                    (frac_snd_ge Y F jj (bt (Y ++ post) i == 0x2D) fp n j h1) hj
+            · rw [if_neg hr] at h1 ⊢
+              exact absurd h1 (by simp)
+      · have hie : i = Y.size := by omega
+        subst hie
+        rw [bt_end_beq_dash Y] at h1
+        simp only [Bool.false_eq_true, if_false] at h1
+        rw [bt_end_beq_30 Y, bt_end_range Y] at h1
+        simp only [Bool.false_eq_true, if_false] at h1
+        exact absurd h1 (by simp)
+
+/-- The number reader on a rendering that is followed by a delimiter. -/
+theorem num_render_go_tail (pre post : ByteArray) (n : Num) (hn : n.WF) (f : Nat)
+    (hs : StopOk (pre ++ n.chars.utf8Encode) post) :
+    num (pre ++ n.chars.utf8Encode ++ post) (f + n.chars.length + 2) pre.size
+      = some (n, pre.size + n.chars.utf8Encode.size) := by
+  have h1 := num_render_go pre n hn f
+  have hj : pre.size + n.chars.utf8Encode.size = (pre ++ n.chars.utf8Encode).size :=
+    ByteArray.size_append.symm
+  have h2 := num_congr (pre ++ n.chars.utf8Encode) post (f + n.chars.length + 2) pre.size n
+    (pre.size + n.chars.utf8Encode.size) hs h1 (by omega) (by omega)
+  exact h2
