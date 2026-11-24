@@ -1033,3 +1033,60 @@ theorem ValOk_false : ValOk (.bool false) := by
   rw [e0, e1, e2, f1, f2, f3, f4]
   simp only [Bool.and_true, Bool.true_and, Bool.false_eq_true, if_true, if_false]
   rw [size_rb_false]
+
+theorem ValOk_num (n : Num) (hn : n.WF) : ValOk (.num n) := by
+  intro _ b pre post i fuel hb hi hs hfuel
+  rw [renderBytes_num] at hb
+  rw [show fuel + 1 = Nat.succ fuel from rfl, val.eq_2]
+  try dsimp only
+  have hhead : (((bt b i) == 0x2D) || isDigit (bt b i)) = true := by
+    have h := num_head_byte pre post n
+    rw [show bt b i = bt (pre ++ n.chars.utf8Encode ++ post) pre.size from by
+      rw [hb, hi]]
+    exact h
+  have hcases : bt b i = 0x2D ∨ isDigit (bt b i) = true := by
+    cases hb2 : (bt b i == 0x2D)
+    · right
+      simpa [hb2] using hhead
+    · left
+      exact beq_iff_eq.mp hb2
+  obtain ⟨f1, f2, f3, f4, f5, f6⟩ := val_not_first hcases
+  have hsize : n.chars.length + 2 ≤ fuel := by
+    have h := hfuel
+    rw [valFuel_num, size_rb_num, Num.chars_utf8Encode_size] at h
+    omega
+  have hs' : StopOk (pre ++ n.chars.utf8Encode) post := by
+    rw [← renderBytes_num]
+    exact hs
+  have hnum := num_render_go_tail pre post n hn (fuel - (n.chars.length + 2)) hs'
+  have hfe : fuel - (n.chars.length + 2) + n.chars.length + 2 = fuel := by omega
+  rw [hfe] at hnum
+  rw [f1, f2, f3, f4, f5, f6, hhead]
+  simp only [Bool.false_eq_true, if_true, if_false]
+  rw [show num b fuel i = some (n, pre.size + n.chars.utf8Encode.size) from by
+    rw [hb, hi]; exact hnum]
+  dsimp only
+  rw [hi, size_rb_num]
+
+theorem ValOk_str (s : JStr) : ValOk (.str s) := by
+  intro _ b pre post i fuel hb hi hs hfuel
+  rw [show fuel + 1 = Nat.succ fuel from rfl, val.eq_2]
+  try dsimp only
+  have h22 : bt b i = 0x22 := by
+    rw [hb, hi, rb_str, quoteBytes]
+    simp only [ByteArray.append_assoc]
+    rw [← ByteArray.append_assoc]
+    exact bt_byte_head_of pre _ 0x22
+  have f1 : (bt b i == 0x6E) = false := by rw [h22]; decide
+  have f2 : (bt b i == 0x74) = false := by rw [h22]; decide
+  have f3 : (bt b i == 0x66) = false := by rw [h22]; decide
+  have h22t : (bt b i == 0x22) = true := by rw [h22]; decide
+  have hsz : (escapeChars s.toList).utf8Encode.size + 3 ≤ fuel - 1 := by
+    have h := hfuel
+    rw [valFuel_str, size_rb_str] at h
+    omega
+  have hstr := strAt_render s b pre post i (fuel - 1) hb hi hsz
+  have hfe : fuel = (fuel - 1) + 1 := (Nat.sub_add_cancel (by omega)).symm
+  rw [f1, f2, f3, h22t]
+  simp only [Bool.false_eq_true, if_true, if_false]
+  rw [hfe, hstr]
