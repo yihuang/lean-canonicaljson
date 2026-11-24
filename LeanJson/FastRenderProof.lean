@@ -1090,3 +1090,148 @@ theorem ValOk_str (s : JStr) : ValOk (.str s) := by
   rw [f1, f2, f3, h22t]
   simp only [Bool.false_eq_true, if_true, if_false]
   rw [hfe, hstr]
+
+/-! ## The array loop -/
+
+theorem elemsFuelB_pos (xs : List Json) : 1 ≤ elemsFuelB xs := by
+  rw [elemsFuelB_eq]; omega
+
+theorem membersFuelB_pos (kvs : List KV) : 1 ≤ membersFuelB kvs := by
+  rw [membersFuelB_eq]; omega
+
+theorem ElemsOk_nil : ElemsOk [] := by
+  intro _ b pre post acc fuel hb hacc hfuel
+  have hacc0 : acc = [] := hacc rfl
+  subst hacc0
+  have hbody : b = pre ++ (([0x5D] : List UInt8).toByteArray ++ post) := by
+    rw [hb, elems_nil_utf8]
+    simp only [ByteArray.append_assoc, ByteArray.empty_append]
+  obtain ⟨fuel', rfl⟩ : ∃ fuel', fuel = fuel' + 1 := ⟨fuel - 1, by
+    have := elemsFuelB_pos ([] : List Json); omega⟩
+  rw [arrGo.eq_2]
+  have hbt : bt b pre.size = 0x5D := by
+    rw [hbody, ← ByteArray.append_assoc]
+    exact bt_byte_head_of pre post 0x5D
+  rw [show (([].isEmpty : Bool) && (bt b pre.size == 0x5D)) = true from by
+    rw [show (bt b pre.size == 0x5D) = true from by rw [hbt]; rfl]
+    rfl]
+  simp only [if_true, elems_nil_utf8]
+  simp
+
+theorem ElemsOk_cons (x : Json) (xs : List Json) (ihx : ValOk x) (ihxs : ElemsOk xs) :
+    ElemsOk (x :: xs) := by
+  intro hwf b pre post acc fuel hb hacc hfuel
+  have hxwf : x.WF := hwf x (List.mem_cons_self ..)
+  have hxswf : ∀ y ∈ xs, y.WF := fun y hy => hwf y (List.mem_cons_of_mem x hy)
+  obtain ⟨fuel', rfl⟩ : ∃ fuel', fuel = fuel' + 1 := ⟨fuel - 1, by
+    have := elemsFuelB_pos (x :: xs); omega⟩
+  rw [arrGo.eq_2]
+  cases xs with
+  | nil =>
+      have hb2 : b = pre ++ renderBytes x ++ (([0x5D] : List UInt8).toByteArray ++ post) := by
+        rw [hb, elems_singleton_utf8, renderBytes_chars, ByteArray.append_assoc]
+      have hne : bt b pre.size ≠ 0x5D := by
+        rw [hb2]
+        exact renderBytes_head_ne_rbracket pre _ x
+      have hempty : (acc.isEmpty && (bt b pre.size == 0x5D)) = false := by
+        cases acc with
+        | nil =>
+            rw [show (bt b pre.size == 0x5D) = false from by
+              apply Bool.eq_false_iff.mpr
+              intro hh; exact hne (beq_iff_eq.mp hh)]
+            rfl
+        | cons y ys => rfl
+      rw [if_neg (by rw [hempty]; exact Bool.false_ne_true)]
+      have hsfuel : valFuel x ≤ fuel' - 1 := by
+        have h := hfuel
+        rw [elemsFuelB_eq, elems_singleton_utf8, size_chars_renderBytes x] at h
+        have := valFuel_le x
+        omega
+      have hsok : StopOk (pre ++ renderBytes x) (([0x5D] : List UInt8).toByteArray ++ post) :=
+        stopOk_cons _ 0x5D post stopByte_rbracket
+      have hval := ihx hxwf b pre (([0x5D] : List UInt8).toByteArray ++ post) pre.size
+        (fuel' - 1) hb2 rfl hsok hsfuel
+      have hf1 : 1 ≤ fuel' := by
+        have h := hfuel
+        rw [elemsFuelB_eq, elems_singleton_utf8, size_chars_renderBytes x] at h
+        omega
+      have hfe' : fuel' = (fuel' - 1) + 1 := (Nat.sub_add_cancel hf1).symm
+      rw [hfe', hval]
+      dsimp only
+      have hbt : bt b (pre.size + (renderBytes x).size) = 0x5D := by
+        rw [hb2, bt_after_body]
+        exact bt_singleton2 0x5D post
+      rw [show (bt b (pre.size + (renderBytes x).size) == 0x5D) = true from by rw [hbt]; rfl]
+      simp only [if_true]
+      rw [List.reverse_cons]
+      congr 1
+      rw [elems_singleton_utf8, renderBytes_chars]
+  | cons y ys =>
+      have hb2 : b = pre ++ renderBytes x ++ (([0x2C] : List UInt8).toByteArray ++
+          ((elemsChars (y :: ys)).utf8Encode ++ (([0x5D] : List UInt8).toByteArray ++ post))) := by
+        rw [hb, elems_cons_utf8, renderBytes_chars]
+        simp only [ByteArray.append_assoc]
+      have hne : bt b pre.size ≠ 0x5D := by
+        rw [hb2]
+        exact renderBytes_head_ne_rbracket pre _ x
+      have hempty : (acc.isEmpty && (bt b pre.size == 0x5D)) = false := by
+        cases acc with
+        | nil =>
+            rw [show (bt b pre.size == 0x5D) = false from by
+              apply Bool.eq_false_iff.mpr
+              intro hh; exact hne (beq_iff_eq.mp hh)]
+            rfl
+        | cons y' ys' => rfl
+      rw [if_neg (by rw [hempty]; exact Bool.false_ne_true)]
+      have hsfuel : valFuel x ≤ fuel' - 1 := by
+        have h := hfuel
+        rw [elemsFuelB_eq, size_elems_cons] at h
+        have := valFuel_le x
+        omega
+      have hsok : StopOk (pre ++ renderBytes x) (([0x2C] : List UInt8).toByteArray ++
+          ((elemsChars (y :: ys)).utf8Encode ++ (([0x5D] : List UInt8).toByteArray ++ post))) :=
+        stopOk_cons _ 0x2C _ stopByte_comma
+      have hval := ihx hxwf b pre _ pre.size (fuel' - 1) hb2 rfl hsok hsfuel
+      have hf1 : 1 ≤ fuel' := by
+        have h := hfuel
+        rw [elemsFuelB_eq, size_elems_cons] at h
+        omega
+      have hfe' : fuel' = (fuel' - 1) + 1 := (Nat.sub_add_cancel hf1).symm
+      rw [hfe', hval]
+      dsimp only
+      rw [← hfe']
+      have hbt : bt b (pre.size + (renderBytes x).size) = 0x2C := by
+        rw [hb2, bt_after_body]
+        exact bt_singleton2 0x2C _
+      have hf5 : (bt b (pre.size + (renderBytes x).size) == 0x5D) = false := by
+        rw [hbt]; decide
+      rw [hf5]
+      simp only [Bool.false_eq_true, if_false]
+      rw [show (bt b (pre.size + (renderBytes x).size) == 0x2C) = true from by rw [hbt]; rfl]
+      simp only [if_true]
+      have hb3 : b = ((pre ++ renderBytes x ++ ([0x2C] : List UInt8).toByteArray) ++
+          (elemsChars (y :: ys)).utf8Encode ++ ([0x5D] : List UInt8).toByteArray) ++ post := by
+        rw [hb2]
+        simp only [ByteArray.append_assoc]
+      have hf' : elemsFuelB (y :: ys) ≤ fuel' := by
+        have h := hfuel
+        rw [elemsFuelB_eq, size_elems_cons] at h
+        rw [elemsFuelB_eq]
+        omega
+      have hih := ihxs hxswf b (pre ++ renderBytes x ++ ([0x2C] : List UInt8).toByteArray) post
+        (x :: acc) fuel' hb3 (by intro h; exact absurd h (by simp)) hf'
+      rw [show pre.size + (renderBytes x).size + 1 =
+        (pre ++ renderBytes x ++ ([0x2C] : List UInt8).toByteArray).size from by
+          rw [ByteArray.size_append, ByteArray.size_append]
+          simp]
+      rw [hih]
+      have hlist : (x :: acc).reverse ++ y :: ys = acc.reverse ++ (x :: y :: ys) := by
+        rw [List.reverse_cons]
+        simp
+      have hsz : (pre ++ renderBytes x ++ ([0x2C] : List UInt8).toByteArray).size +
+          (elemsChars (y :: ys)).utf8Encode.size + 1 =
+          pre.size + (elemsChars (x :: y :: ys)).utf8Encode.size + 1 := by
+        rw [size_elems_cons, ByteArray.size_append, ByteArray.size_append]
+        simp
+        omega
+      rw [hlist, hsz]
