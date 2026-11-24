@@ -1,4 +1,4 @@
-import LeanJson.Fast
+import LeanJson.FastCore
 open LeanJson
 namespace LeanJson.Fast
 

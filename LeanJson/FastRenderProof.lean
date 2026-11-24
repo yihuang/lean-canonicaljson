@@ -428,7 +428,6 @@ theorem num_snd_ge (b : ByteArray) (F i : Nat) (n : Num) (j : Nat)
                 have h2 := digitsGo_snd_ge b F i 0 fp jj hgo
                 omega
           · rw [if_neg hr] at h; exact absurd h (by simp)
-namespace LeanJson.Fast
 
 
 /-! ## The number reader on an embedded number -/
@@ -445,7 +444,7 @@ def StopOk (Y post : ByteArray) : Prop :=
 theorem bt_end_isDigit (Y : ByteArray) : isDigit (bt Y Y.size) = false := by
   rw [bt_end_ff]; exact not_isDigit_ff
 
-theorem bt_end_ne_dot (Y : ByteArray) : bt Y Y.size ≠ 0x2E := by
+theorem bt_end_ne_dot' (Y : ByteArray) : bt Y Y.size ≠ 0x2E := by
   rw [bt_end_ff]; decide
 
 theorem bt_end_ne_dash (Y : ByteArray) : bt Y Y.size ≠ 0x2D := by
@@ -537,7 +536,7 @@ theorem frac_congr (Y post : ByteArray) (F i : Nat) (neg : Bool) (ip : Nat)
           exact h1
       · have hie : i = Y.size := by omega
         rw [hie] at h1 ⊢
-        rw [if_neg (by intro hh; exact bt_end_ne_dot Y (beq_iff_eq.mp hh))] at h1
+        rw [if_neg (by intro hh; exact bt_end_ne_dot' Y (beq_iff_eq.mp hh))] at h1
         rw [if_neg (by intro hh; exact hs.2.1 (beq_iff_eq.mp hh))]
         exact h1
 
@@ -651,7 +650,7 @@ theorem stopByte_rbrace : StopByte 0x7D := by
 theorem stopOk_empty (Y : ByteArray) : StopOk Y ByteArray.empty := by
   refine ⟨?_, ?_, ?_⟩
   · rw [ByteArray.append_empty]; exact bt_end_isDigit Y
-  · rw [ByteArray.append_empty]; exact bt_end_ne_dot Y
+  · rw [ByteArray.append_empty]; exact bt_end_ne_dot' Y
   · rw [ByteArray.append_empty]; exact bt_end_ne_dash Y
 
 theorem stopOk_cons (Y : ByteArray) (u : UInt8) (post : ByteArray) (h : StopByte u) :
@@ -1620,3 +1619,4 @@ theorem scanFast_render (j : Json) (hwf : j.WF) : scanFast (renderBytes j) = som
   unfold scanFast
   rw [hfe, h]
   simp
+end LeanJson.Fast

@@ -100,20 +100,18 @@ The fast entry points form a trust ladder:
 
 | Entry point | Sound | Complete | Cost |
 | --- | --- | --- | --- |
-| `Fast.parse`, `Fast.parseString`, `Fast.scan` | proved | proved | fast path, plus a second, `List Char` parse when the fast path declines |
-| `Fast.parseChecked` | proved | fast path only, no fallback | fast path only |
-| `Fast.parseUnchecked` (`scanFast`) | trusted | trusted | fastest |
+| `Fast.parse`, `Fast.parseString`, `Fast.scan` | proved | proved | fast path only |
+| `Fast.parseChecked` | proved | proved | same function as `parse` |
+| `Fast.parseUnchecked` (`scanFast`) | trusted | proved (`scanFast_render`) | fastest |
 
 *Sound* means whatever is returned is well formed and renders to the input
 (`parse_sound`, `parseChecked_sound`); *complete* means every canonical
-rendering is accepted (`parse_iff`).  The fallback is what makes completeness
-unconditional: the raw scanner's own completeness is not yet proved, only
-exercised (see the testing section).  `parseChecked` is `parse` without that
-fallback, so it never scans a rejected document twice; retiring the fallback
-entirely reduces to one lemma, `scanFast (renderBytes j) = some j` for `j.WF`,
-whose conditional use is already isolated as
-`parseChecked_render_of_scanFast`.  `parse`, `render` and `parseBytes` remain
-the `List Char` reference and the proof scaffolding.
+rendering is accepted (`parse_iff`).  The raw scanner's completeness is proved
+by `FastRenderProof.scanFast_render`, so `parse` is definitionally
+`parseChecked` and no longer consults the `List Char` reference parser on
+failure.  `parseUnchecked` still exposes the raw scanner without the
+`canonicalB` re-check, so its soundness remains trusted even though its
+completeness is proved.
 
 The canonical form and its proofs are stated on `List Char` (`Json.chars`): one
 character per construct, so the inductions stay structural and the definitions
@@ -252,21 +250,17 @@ public parser consumes the whole input, then requires `wfB j` and
 ## Testing and limits
 
 * `LeanJson/Tests.lean` contains `#guard` checks run by `lake build`, including
-a differential agreement check between the byte scanner and the reference
-  parser on adversarial input, and the same check for the fallback-free
-  `Fast.parseChecked`.
+  a differential agreement check between the byte scanner and the reference
+  parser on adversarial input, and the same check for `Fast.parseChecked`.
 * `python3 test/fuzz.py [count] [seed]` compares the canonicaliser with an
   independent Python implementation, feeds each result through the strict
-  parser, and requires the checked, fallback-free and unchecked byte scanners
-  to agree with the reference parser on canonical texts (and the checked ones
-  on raw inputs).  The unchecked path is tested directly so the fallback cannot
-  hide scanner incompleteness.
+  parser, and requires the checked and unchecked byte scanners to agree with
+  the reference parser on canonical texts (and the checked one on raw inputs).
+  The unchecked path is tested directly as well.
 * `lake build bench` builds a native benchmark harness (needs a C toolchain).
-* `Fast.parse` falls back to the reference parser when the scanner declines or
-  the check fails, so a rejected document can be scanned twice (11.7 ms versus
-  3.9 ms for `Fast.parseChecked` on the 120 KB bench document); `Fast.parseChecked`
-  avoids that at the cost of not rescuing a (hypothetical) scanner gap.  Bound
-  input size for untrusted data.
+* `Fast.parse` is the checked fast path; it does not fall back to the
+  `List Char` parser, so rejected documents are scanned only once.  Bound input
+  size for untrusted data.
 * `canonicalize` expands exponents (`1e1000000` = a million digits); object
   sorting is quadratic in member count; the whole document is held in memory.
 * Bound input size and exponent magnitude for untrusted data.
