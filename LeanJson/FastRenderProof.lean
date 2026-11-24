@@ -23,26 +23,23 @@
     (`digitsGo_snd_ge`, `frac_snd_ge`, `num_snd_ge`, `isDigit_false_lt`,
     `not_digit_beq_30`, `not_digit_range`).
 
-  Also proved: the number fragment for an *embedded* number,
-  `num_render_go_tail` (the reader on `pre ++ renderBytes (.num n) ++ post`
-  where `post` starts with a delimiter), via the agreement lemmas
-  `digitsGo_congr`/`frac_congr`/`num_congr`; and the induction motives
-  `ValOk`/`ElemsOk`/`MembersOk` together with the stop conditions
-  (`StopByte`, `StopOk`, `stopOk_empty`, `stopOk_cons`).
+  What remains (the missing link is item 1; items 2 and 3 are bookkeeping):
 
-  What remains:
-
-  1. `Num.chars_head`: the first character of `n.chars` is `-` or a decimal
-     digit (needed to show that `val` takes its number branch).  For `.int` use
-     `intChars_eq`/`toDigits_decomp`; for `.dec` use `decMagChars_eq` (leading
-     digit of the `take`, or the padding `'0'`).
-  2. The mutual `Json.rec` induction with motives `ValOk`/`ElemsOk`/`MembersOk`
-     giving `val_render_go_all` and the peeled-off `val_render_go`; the `.str`
-     case uses `strAt_render`, the `.num` case uses `num_render_go_tail` (plus
-     item 1), the `.arr`/`.obj` cases use the loop motives.
-  3. `scanFast_render`: `valFuel_le` gives `valFuel j ≤ scanFuel size - 1`, then
-     `val_render_go` (with `stopOk_empty` at the top level) and `scanFast`'s
-     final index check.
+  1. `num_render_go_tail`: the number reader on a rendering that is followed by
+     a delimiter byte (`,` `]` `}`) or by end of input.  Plan: with
+     `M = pre.size + (renderBytes j).size`, the two arrays
+     `pre ++ renderBytes (.num n)` and `pre ++ renderBytes (.num n) ++ post`
+     agree below `M`, and at `M` both bytes are "stops" for the number readers
+     (`isDigit = false`, not `-`, not `.`).  An induction on the fuel gives
+     `digitsGo_congr` / `frac_congr` / `num_congr`, from which the tail lemma
+     follows with `num_render_go`.
+  2. The mutual structural induction over `Json.rec` with motives
+     `ValOk`/`ElemsOk`/`MembersOk` (arbitrary prefix and suffix, fuel bound
+     `valFuel`/`elemsFuelB`/`membersFuelB`), giving `val_render_go_all` and the
+     peeled-off `val_render_go`; the `.str` case uses `strAt_render`, the `.num`
+     case uses item 1, the `.arr`/`.obj` cases use the loop motives.
+  3. `scanFast_render` from `val_render_go`: `valFuel j ≤ scanFuel size - 1` by
+     `valFuel_le`, then `scanFast`'s final index check.
 
   No `sorry`/`admit`/`axiom`.
 -/
@@ -717,3 +714,322 @@ def MembersOk (kvs : List KV) : Prop :=
     membersFuelB kvs ≤ fuel →
     objGo b fuel pre.size acc =
       some (acc.reverse ++ kvs, pre.size + (membersChars kvs).utf8Encode.size + 1)
+
+theorem mem_toDigits_bounds {n : Nat} {c : Char} (hc : c ∈ Nat.toDigits 10 n) :
+    48 ≤ c.toNat ∧ c.toNat ≤ 57 := by
+  have hd := Nat.isDigit_of_mem_toDigits (b := 10) (n := n) (by decide) (by decide) hc
+  have h := (Char.isDigit_iff_toNat).1 hd
+  have h0 : ('0'.toNat) = 48 := by decide
+  have h9 : ('9'.toNat) = 57 := by decide
+  omega
+
+theorem toDigits_head_digit (n : Nat) :
+    ∃ (c : Char) (rest : List Char), Nat.toDigits 10 n = c :: rest ∧ 48 ≤ c.toNat ∧ c.toNat ≤ 57 := by
+  obtain ⟨c, rest, hc⟩ := List.exists_cons_of_ne_nil Nat.toDigits_ne_nil
+  exact ⟨c, rest, hc, mem_toDigits_bounds (by rw [hc]; exact List.mem_cons_self ..)⟩
+
+theorem decMagChars_head_digit (m k : Nat) :
+    ∃ (c : Char) (rest : List Char), Num.decMagChars m k = c :: rest ∧
+      48 ≤ c.toNat ∧ c.toNat ≤ 57 := by
+  unfold Num.decMagChars
+  rw [decDigitChars_eq (NatLit.ofNat m) k]
+  simp only [NatLit.chars_ofNat m]
+  by_cases hk : k < (Nat.toDigits 10 m).length
+  · rw [if_pos hk]
+    have hne : (Nat.toDigits 10 m).take ((Nat.toDigits 10 m).length - k) ≠ [] := by
+      intro h
+      have h0 : ((Nat.toDigits 10 m).take ((Nat.toDigits 10 m).length - k)).length = 0 := by
+        rw [h]; rfl
+      rw [List.length_take, Nat.min_eq_left (by omega)] at h0
+      omega
+    obtain ⟨c, rest, hc⟩ := List.exists_cons_of_ne_nil hne
+    have hmem : c ∈ Nat.toDigits 10 m :=
+      List.mem_of_mem_take (by rw [hc]; exact List.mem_cons_self ..)
+    exact ⟨c, rest ++ '.' :: (Nat.toDigits 10 m).drop ((Nat.toDigits 10 m).length - k),
+      by rw [hc]; rfl, mem_toDigits_bounds hmem⟩
+  · rw [if_neg hk]
+    exact ⟨'0', _ , rfl, by decide, by decide⟩
+
+theorem Num.chars_head (n : Num) :
+    ∃ (c : Char) (rest : List Char), n.chars = c :: rest ∧
+      (c = '-' ∨ 48 ≤ c.toNat ∧ c.toNat ≤ 57) := by
+  cases n with
+  | int z =>
+      show ∃ (c : Char) (rest : List Char), Num.intChars z = c :: rest ∧
+        (c = '-' ∨ 48 ≤ c.toNat ∧ c.toNat ≤ 57)
+      rw [intChars_eq]
+      by_cases hneg : z < 0
+      · rw [if_pos hneg]
+        exact ⟨'-', Nat.toDigits 10 z.natAbs, rfl, Or.inl rfl⟩
+      · rw [if_neg hneg, List.nil_append]
+        obtain ⟨c, rest, hc, h1, h2⟩ := toDigits_head_digit z.natAbs
+        exact ⟨c, rest, hc, Or.inr ⟨h1, h2⟩⟩
+  | dec m k =>
+      by_cases hneg : m < 0
+      · have hs : Num.signChars (m < 0) = ['-'] := by simp [Num.signChars, hneg]
+        rw [show Num.chars (.dec m k) =
+          Num.signChars (m < 0) ++ Num.decMagChars m.natAbs k from rfl, hs]
+        exact ⟨'-', Num.decMagChars m.natAbs k, rfl, Or.inl rfl⟩
+      · have hs : Num.signChars (m < 0) = [] := by simp [Num.signChars, hneg]
+        rw [show Num.chars (.dec m k) =
+          Num.signChars (m < 0) ++ Num.decMagChars m.natAbs k from rfl, hs, List.nil_append]
+        obtain ⟨c, rest, hc, h1, h2⟩ := decMagChars_head_digit m.natAbs k
+        exact ⟨c, rest, hc, Or.inr ⟨h1, h2⟩⟩
+
+theorem num_head_byte (pre post : ByteArray) (n : Num) :
+    ((bt (pre ++ n.chars.utf8Encode ++ post) pre.size == 0x2D) ||
+      isDigit (bt (pre ++ n.chars.utf8Encode ++ post) pre.size)) = true := by
+  obtain ⟨c, rest, hc, hcase⟩ := Num.chars_head n
+  have hall : c.utf8Size = 1 := by
+    rw [Char.utf8Size_eq_one_iff]
+    change c.val.toNat ≤ (127 : UInt32).toNat
+    change c.toNat ≤ 127
+    have := Num.chars_toNat_lt (n := n) (by rw [hc]; exact List.mem_cons_self ..)
+    omega
+  have hbytes : (pre ++ n.chars.utf8Encode ++ post) =
+      pre ++ [c.val.toUInt8].toByteArray ++ (rest.utf8Encode ++ post) := by
+    rw [hc, cons_utf8_byte c c.val.toUInt8 (by
+      have := Num.chars_toNat_lt (n := n) (by rw [hc]; exact List.mem_cons_self ..); omega) rfl rest]
+    simp only [ByteArray.append_assoc]
+  have hbt : bt (pre ++ n.chars.utf8Encode ++ post) pre.size = c.val.toUInt8 := by
+    rw [hbytes]
+    exact bt_byte_head_of pre (rest.utf8Encode ++ post) c.val.toUInt8
+  rw [hbt]
+  rcases hcase with rfl | ⟨h1, h2⟩
+  · rw [show (('-').val.toUInt8) = 0x2D from by decide, show isDigit (0x2D : UInt8) = false from by decide]
+    rfl
+  · have hd : isDigit (c.val.toUInt8) = true := by
+      rw [isDigit_iff_toNat, toUInt8_toNat_eq_of_utf8Size_one hall]
+      exact ⟨h1, h2⟩
+    rw [hd]
+    simp
+
+theorem beq_false_of_isDigit {u : UInt8} (h : isDigit u = true) {t : UInt8}
+    (ht : t.toNat < 48 ∨ 57 < t.toNat) : (u == t) = false := by
+  apply Bool.eq_false_iff.mpr
+  intro hh
+  have he : u = t := beq_iff_eq.mp hh
+  have h' := (isDigit_iff_toNat u).1 h
+  rw [he] at h'
+  omega
+
+/-! ## First bytes of renderings (needed by the array and object loops) -/
+
+theorem bt_bytes_zero (bs : List UInt8) (post : ByteArray) (h : 0 < bs.length) :
+    bt (bs.toByteArray ++ post) 0 = bs[0]'h := by
+  have hh := bt_list_at ByteArray.empty post bs 0 h
+  simpa using hh
+
+theorem bt_lists_first (pre : ByteArray) (bs : List UInt8) (post : ByteArray) (h : 0 < bs.length) :
+    bt (pre ++ (bs.toByteArray ++ post)) pre.size = bs[0]'h := by
+  rw [bt_prefix]
+  exact bt_bytes_zero bs post h
+
+theorem quoteBytes : (['"'] : List Char).utf8Encode = ([0x22] : List UInt8).toByteArray := by decide
+
+theorem renderBytes_head_ne_rbracket (pre post : ByteArray) (j : Json) :
+    bt (pre ++ renderBytes j ++ post) pre.size ≠ 0x5D := by
+  cases j with
+  | null =>
+      rw [show pre ++ renderBytes (.null) ++ post =
+        pre ++ (([0x6E, 0x75, 0x6C, 0x6C] : List UInt8).toByteArray ++ post) from by
+          rw [rb_null, ByteArray.append_assoc]]
+      rw [show bt (pre ++ (([0x6E, 0x75, 0x6C, 0x6C] : List UInt8).toByteArray ++ post)) pre.size = 0x6E from
+        bt_lists_first pre _ post (by decide)]
+      decide
+  | bool b =>
+      cases b with
+      | true =>
+          rw [show pre ++ renderBytes (.bool true) ++ post =
+            pre ++ (([0x74, 0x72, 0x75, 0x65] : List UInt8).toByteArray ++ post) from by
+              rw [rb_true, ByteArray.append_assoc]]
+          rw [show bt (pre ++ (([0x74, 0x72, 0x75, 0x65] : List UInt8).toByteArray ++ post)) pre.size = 0x74 from
+            bt_lists_first pre _ post (by decide)]
+          decide
+      | false =>
+          rw [show pre ++ renderBytes (.bool false) ++ post =
+            pre ++ (([0x66, 0x61, 0x6C, 0x73, 0x65] : List UInt8).toByteArray ++ post) from by
+              rw [rb_false, ByteArray.append_assoc]]
+          rw [show bt (pre ++ (([0x66, 0x61, 0x6C, 0x73, 0x65] : List UInt8).toByteArray ++ post)) pre.size = 0x66 from
+            bt_lists_first pre _ post (by decide)]
+          decide
+  | str s =>
+      rw [show pre ++ renderBytes (.str s) ++ post =
+        pre ++ ([0x22].toByteArray ++ ((escapeChars s.toList).utf8Encode ++ (([0x22] : List UInt8).toByteArray ++ post)))
+        from by
+          rw [rb_str, quoteBytes]
+          simp only [ByteArray.append_assoc]]
+      rw [show bt (pre ++ ([0x22].toByteArray ++ ((escapeChars s.toList).utf8Encode ++
+        (([0x22] : List UInt8).toByteArray ++ post)))) pre.size = 0x22 from by
+        rw [← ByteArray.append_assoc]
+        exact bt_byte_head_of pre _ 0x22]
+      decide
+  | arr xs =>
+      rw [show pre ++ renderBytes (.arr xs) ++ post =
+        pre ++ ([0x5B].toByteArray ++ ((elemsChars xs).utf8Encode ++ (([0x5D] : List UInt8).toByteArray ++ post)))
+        from by
+          rw [rb_arr]
+          simp only [ByteArray.append_assoc]]
+      rw [show bt (pre ++ ([0x5B].toByteArray ++ ((elemsChars xs).utf8Encode ++
+        (([0x5D] : List UInt8).toByteArray ++ post)))) pre.size = 0x5B from by
+        rw [← ByteArray.append_assoc]
+        exact bt_byte_head_of pre _ 0x5B]
+      decide
+  | obj kvs =>
+      rw [show pre ++ renderBytes (.obj kvs) ++ post =
+        pre ++ ([0x7B].toByteArray ++ ((membersChars kvs).utf8Encode ++ (([0x7D] : List UInt8).toByteArray ++ post)))
+        from by
+          rw [rb_obj]
+          simp only [ByteArray.append_assoc]]
+      rw [show bt (pre ++ ([0x7B].toByteArray ++ ((membersChars kvs).utf8Encode ++
+        (([0x7D] : List UInt8).toByteArray ++ post)))) pre.size = 0x7B from by
+        rw [← ByteArray.append_assoc]
+        exact bt_byte_head_of pre _ 0x7B]
+      decide
+  | num n =>
+      have h := num_head_byte pre post n
+      intro hc
+      rw [show (bt (pre ++ n.chars.utf8Encode ++ post) pre.size) = 0x5D from by
+        rw [← renderBytes_num]; exact hc] at h
+      exact absurd h (by decide)
+
+theorem kv_chars_first_byte (pre : ByteArray) (k : JStr) (v : Json) (post : ByteArray) :
+    bt (pre ++ (KV.chars (KV.mk k v)).utf8Encode ++ post) pre.size = 0x22 := by
+  rw [kv_chars_utf8, encodeString_utf8, quoteBytes]
+  simp only [ByteArray.append_assoc]
+  rw [← ByteArray.append_assoc]
+  exact bt_byte_head_of pre _ 0x22
+
+theorem kv_chars_head_ne_rbrace (pre : ByteArray) (m : KV) (tail : ByteArray) :
+    bt (pre ++ (KV.chars m).utf8Encode ++ tail) pre.size ≠ 0x7D := by
+  cases m with
+  | mk k v =>
+      rw [show bt (pre ++ (KV.chars (KV.mk k v)).utf8Encode ++ tail) pre.size = 0x22 from
+        kv_chars_first_byte pre k v tail]
+      decide
+
+/-! ## The value scanner, constructor by constructor -/
+
+theorem val_not_first {u : UInt8} (h : u = 0x2D ∨ isDigit u = true) :
+    (u == 0x6E) = false ∧ (u == 0x74) = false ∧ (u == 0x66) = false ∧
+    (u == 0x22) = false ∧ (u == 0x5B) = false ∧ (u == 0x7B) = false := by
+  have key : ∀ t : UInt8, t ≠ 0x2D → (t.toNat < 48 ∨ 57 < t.toNat) → (u == t) = false := by
+    intro t ht htn
+    rcases h with rfl | hd
+    · apply Bool.eq_false_iff.mpr
+      intro hh
+      exact ht (beq_iff_eq.mp hh).symm
+    · exact beq_false_of_isDigit hd htn
+  refine ⟨key 0x6E (by decide) (by decide), key 0x74 (by decide) (by decide),
+    key 0x66 (by decide) (by decide), key 0x22 (by decide) (by decide),
+    key 0x5B (by decide) (by decide), key 0x7B (by decide) (by decide)⟩
+
+theorem ValOk_null : ValOk .null := by
+  intro _ b pre post i fuel hb hi hs hfuel
+  have hb' : b = pre ++ (([0x6E, 0x75, 0x6C, 0x6C] : List UInt8).toByteArray ++ post) := by
+    rw [hb, rb_null, ByteArray.append_assoc]
+  have e0 : (bt b i == 0x6E) = true := by
+    have hbt : bt b i = 0x6E := by
+      rw [hb', hi]
+      exact bt_lists_first pre _ post (by decide)
+    rw [hbt]; decide
+  have e1 : (bt b (i + 1) == 0x75) = true := by
+    have hbt : bt b (i + 1) = 0x75 := by
+      rw [hb', hi]
+      exact bt_list_at pre post ([0x6E, 0x75, 0x6C, 0x6C] : List UInt8) 1 (by decide)
+    rw [hbt]; decide
+  have e2 : (bt b (i + 2) == 0x6C) = true := by
+    have hbt : bt b (i + 2) = 0x6C := by
+      rw [hb', hi]
+      exact bt_list_at pre post ([0x6E, 0x75, 0x6C, 0x6C] : List UInt8) 2 (by decide)
+    rw [hbt]; decide
+  have e3 : (bt b (i + 3) == 0x6C) = true := by
+    have hbt : bt b (i + 3) = 0x6C := by
+      rw [hb', hi]
+      exact bt_list_at pre post ([0x6E, 0x75, 0x6C, 0x6C] : List UInt8) 3 (by decide)
+    rw [hbt]; decide
+  rw [show fuel + 1 = Nat.succ fuel from rfl, val.eq_2]
+  try dsimp only
+  rw [e0, e1, e2, e3]
+  simp only [Bool.and_true, Bool.true_and, Bool.false_eq_true, if_true, if_false]
+  rw [size_rb_null]
+
+theorem ValOk_true : ValOk (.bool true) := by
+  intro _ b pre post i fuel hb hi hs hfuel
+  have hb' : b = pre ++ (([0x74, 0x72, 0x75, 0x65] : List UInt8).toByteArray ++ post) := by
+    rw [hb, rb_true, ByteArray.append_assoc]
+  have e0 : (bt b i == 0x6E) = false := by
+    have hbt : bt b i = 0x74 := by
+      rw [hb', hi]
+      exact bt_lists_first pre _ post (by decide)
+    rw [hbt]; decide
+  have e1 : (bt b i == 0x74) = true := by
+    have hbt : bt b i = 0x74 := by
+      rw [hb', hi]
+      exact bt_lists_first pre _ post (by decide)
+    rw [hbt]; decide
+  have f1 : (bt b (i + 1) == 0x72) = true := by
+    have hbt : bt b (i + 1) = 0x72 := by
+      rw [hb', hi]
+      exact bt_list_at pre post ([0x74, 0x72, 0x75, 0x65] : List UInt8) 1 (by decide)
+    rw [hbt]; decide
+  have f2 : (bt b (i + 2) == 0x75) = true := by
+    have hbt : bt b (i + 2) = 0x75 := by
+      rw [hb', hi]
+      exact bt_list_at pre post ([0x74, 0x72, 0x75, 0x65] : List UInt8) 2 (by decide)
+    rw [hbt]; decide
+  have f3 : (bt b (i + 3) == 0x65) = true := by
+    have hbt : bt b (i + 3) = 0x65 := by
+      rw [hb', hi]
+      exact bt_list_at pre post ([0x74, 0x72, 0x75, 0x65] : List UInt8) 3 (by decide)
+    rw [hbt]; decide
+  rw [show fuel + 1 = Nat.succ fuel from rfl, val.eq_2]
+  try dsimp only
+  rw [e0, e1, f1, f2, f3]
+  simp only [Bool.and_true, Bool.true_and, Bool.false_eq_true, if_true, if_false]
+  rw [size_rb_true]
+
+theorem ValOk_false : ValOk (.bool false) := by
+  intro _ b pre post i fuel hb hi hs hfuel
+  have hb' : b = pre ++ (([0x66, 0x61, 0x6C, 0x73, 0x65] : List UInt8).toByteArray ++ post) := by
+    rw [hb, rb_false, ByteArray.append_assoc]
+  have e0 : (bt b i == 0x6E) = false := by
+    have hbt : bt b i = 0x66 := by
+      rw [hb', hi]
+      exact bt_lists_first pre _ post (by decide)
+    rw [hbt]; decide
+  have e1 : (bt b i == 0x74) = false := by
+    have hbt : bt b i = 0x66 := by
+      rw [hb', hi]
+      exact bt_lists_first pre _ post (by decide)
+    rw [hbt]; decide
+  have e2 : (bt b i == 0x66) = true := by
+    have hbt : bt b i = 0x66 := by
+      rw [hb', hi]
+      exact bt_lists_first pre _ post (by decide)
+    rw [hbt]; decide
+  have f1 : (bt b (i + 1) == 0x61) = true := by
+    have hbt : bt b (i + 1) = 0x61 := by
+      rw [hb', hi]
+      exact bt_list_at pre post ([0x66, 0x61, 0x6C, 0x73, 0x65] : List UInt8) 1 (by decide)
+    rw [hbt]; decide
+  have f2 : (bt b (i + 2) == 0x6C) = true := by
+    have hbt : bt b (i + 2) = 0x6C := by
+      rw [hb', hi]
+      exact bt_list_at pre post ([0x66, 0x61, 0x6C, 0x73, 0x65] : List UInt8) 2 (by decide)
+    rw [hbt]; decide
+  have f3 : (bt b (i + 3) == 0x73) = true := by
+    have hbt : bt b (i + 3) = 0x73 := by
+      rw [hb', hi]
+      exact bt_list_at pre post ([0x66, 0x61, 0x6C, 0x73, 0x65] : List UInt8) 3 (by decide)
+    rw [hbt]; decide
+  have f4 : (bt b (i + 4) == 0x65) = true := by
+    have hbt : bt b (i + 4) = 0x65 := by
+      rw [hb', hi]
+      exact bt_list_at pre post ([0x66, 0x61, 0x6C, 0x73, 0x65] : List UInt8) 4 (by decide)
+    rw [hbt]; decide
+  rw [show fuel + 1 = Nat.succ fuel from rfl, val.eq_2]
+  try dsimp only
+  rw [e0, e1, e2, f1, f2, f3, f4]
+  simp only [Bool.and_true, Bool.true_and, Bool.false_eq_true, if_true, if_false]
+  rw [size_rb_false]
