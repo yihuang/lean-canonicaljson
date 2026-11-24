@@ -305,3 +305,118 @@ theorem intChars_head_digits {z : Int} (hpos : 0 < z.natAbs) :
       Nat.toDigits 10 z.natAbs = Nat.digitChar d :: rest :=
   toDigits_decomp z.natAbs hpos
 
+
+/-! ## Reading bounds and test agreement for the number readers -/
+
+theorem isDigit_false_lt {c : UInt8} (h : isDigit c = false) :
+    c.toNat < 48 ∨ 57 < c.toNat := by
+  have h' := (isDigit_false_iff_toNat c).1 h
+  omega
+
+theorem not_digit_beq_30 {c : UInt8} (h : isDigit c = false) : (c == 0x30) = false := by
+  apply Bool.eq_false_iff.mpr
+  intro hh
+  have he : c = 0x30 := beq_iff_eq.mp hh
+  rw [he] at h
+  exact absurd h (by decide)
+
+theorem not_digit_range {c : UInt8} (h : isDigit c = false) :
+    (decide (0x31 ≤ c) && decide (c ≤ 0x39)) = false := by
+  rcases isDigit_false_lt h with h' | h'
+  · have h1 : (decide (0x31 ≤ c)) = false := by
+      rw [decide_eq_false_iff_not, UInt8.le_iff_toNat_le]
+      have : (0x31 : UInt8).toNat = 49 := by decide
+      omega
+    rw [h1]; rfl
+  · have h2 : (decide (c ≤ 0x39)) = false := by
+      rw [decide_eq_false_iff_not, UInt8.le_iff_toNat_le]
+      have : (0x39 : UInt8).toNat = 57 := by decide
+      omega
+    simp [h2]
+
+theorem digitsGo_snd_ge (b : ByteArray) (F i acc v j : Nat)
+    (h : digitsGo b F i acc = (v, j)) : i ≤ j := by
+  induction F generalizing i acc v j with
+  | zero =>
+      rw [digitsGo.eq_1] at h
+      simp only [Prod.mk.injEq] at h
+      omega
+  | succ F ih =>
+      rw [digitsGo.eq_2] at h
+      by_cases hd : isDigit (bt b i) = true
+      · rw [if_pos hd] at h
+        exact Nat.le_trans (Nat.le_succ i) (ih (i + 1) (acc * 10 + (bt b i - 0x30).toNat) v j h)
+      · rw [if_neg hd] at h
+        simp only [Prod.mk.injEq] at h
+        omega
+
+theorem frac_snd_ge (b : ByteArray) (F i : Nat) (neg : Bool) (ip : Nat) (n : Num) (j : Nat)
+    (h : frac b F i neg ip = some (n, j)) : i ≤ j := by
+  cases F with
+  | zero => rw [frac.eq_1] at h; exact absurd h (by simp)
+  | succ F =>
+      rw [frac.eq_2] at h
+      by_cases hdot : bt b i = 0x2E
+      · rw [if_pos (beq_iff_eq.mpr hdot)] at h
+        by_cases hd : isDigit (bt b (i + 1)) = true
+        · rw [if_pos hd] at h
+          cases hgo : digitsGo b F (i + 1) 0 with
+          | mk fp jj =>
+              rw [hgo] at h
+              dsimp only at h
+              by_cases hmod : (ip * 10 ^ (jj - (i + 1)) + fp) % 10 == 0
+              · rw [if_pos hmod] at h; exact absurd h (by simp)
+              · rw [if_neg hmod] at h
+                simp only [Option.some.injEq, Prod.mk.injEq] at h
+                have := digitsGo_snd_ge b F (i + 1) 0 fp jj hgo
+                omega
+        · rw [if_neg hd] at h; exact absurd h (by simp)
+      · rw [if_neg (by intro hh; exact hdot (beq_iff_eq.mp hh))] at h
+        by_cases h2 : (neg && ip == 0) = true
+        · rw [if_pos h2] at h; exact absurd h (by simp)
+        · rw [if_neg h2] at h
+          simp only [Option.some.injEq, Prod.mk.injEq] at h
+          omega
+
+theorem num_snd_ge (b : ByteArray) (F i : Nat) (n : Num) (j : Nat)
+    (h : num b F i = some (n, j)) : i ≤ j := by
+  cases F with
+  | zero => rw [num.eq_1] at h; exact absurd h (by simp)
+  | succ F =>
+      rw [num.eq_2] at h
+      dsimp only at h
+      by_cases hdash : (bt b i == 0x2D) = true
+      · rw [if_pos hdash] at h
+        by_cases h30 : (bt b (i + 1) == 0x30) = true
+        · rw [if_pos h30] at h
+          have := frac_snd_ge b F (i + 1 + 1) (bt b i == 0x2D) 0 n j h
+          omega
+        · rw [if_neg h30] at h
+          by_cases hr : (decide (0x31 ≤ bt b (i + 1)) && decide (bt b (i + 1) ≤ 0x39)) = true
+          · rw [if_pos hr] at h
+            cases hgo : digitsGo b F (i + 1) 0 with
+            | mk fp jj =>
+                rw [hgo] at h
+                dsimp only at h
+                have h1 := frac_snd_ge b F jj (bt b i == 0x2D) fp n j h
+                have h2 := digitsGo_snd_ge b F (i + 1) 0 fp jj hgo
+                omega
+          · rw [if_neg hr] at h; exact absurd h (by simp)
+      · rw [if_neg hdash] at h
+        by_cases h30 : (bt b i == 0x30) = true
+        · rw [if_pos h30] at h
+          have := frac_snd_ge b F (i + 1) (bt b i == 0x2D) 0 n j h
+          omega
+        · rw [if_neg h30] at h
+          by_cases hr : (decide (0x31 ≤ bt b i) && decide (bt b i ≤ 0x39)) = true
+          · rw [if_pos hr] at h
+            cases hgo : digitsGo b F i 0 with
+            | mk fp jj =>
+                rw [hgo] at h
+                dsimp only at h
+                have h1 := frac_snd_ge b F jj (bt b i == 0x2D) fp n j h
+                have h2 := digitsGo_snd_ge b F i 0 fp jj hgo
+                omega
+          · rw [if_neg hr] at h; exact absurd h (by simp)
+namespace LeanJson.Fast
+
