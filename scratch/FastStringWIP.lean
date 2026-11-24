@@ -267,3 +267,54 @@ theorem strGo_render_aux
 
 
 end LeanJson.Fast
+
+
+namespace LeanJson.Fast
+
+set_option maxHeartbeats 1000000 in
+theorem strAt_render (s : String) (b pre post : ByteArray) (i fuel : Nat)
+    (hb : b = pre ++ (renderBytes (.str s)) ++ post)
+    (hi : i = pre.size)
+    (hfuel : (escapeChars s.toList).utf8Encode.size + 3 ≤ fuel) :
+    strAt b (fuel + 1) i = some (s, i + (renderBytes (.str s)).size) := by
+  have hchars : (Json.str s).chars = encodeString s := by rw [Json.chars.eq_def]
+  have hbytes : renderBytes (.str s) =
+      (['"'].utf8Encode) ++ (escapeChars s.toList).utf8Encode ++ (['"'].utf8Encode) := by
+    rw [renderBytes_eq, Json.renderBytes_eq_utf8Encode, hchars]
+    change ('"' :: (escapeChars s.toList ++ ['"'])).utf8Encode = _
+    rw [List.utf8Encode_cons, List.utf8Encode_append, ByteArray.append_assoc]
+  rw [hbytes] at hb
+  rw [strAt.eq_2]
+  have hq : (['"'].utf8Encode) = ([0x22] : List UInt8).toByteArray := by decide
+  have hbt : bt b i = 0x22 := by
+    rw [hb, hi]
+    simp only [ByteArray.append_assoc]
+    rw [bt_prefixG]
+    simp only [hq]
+    exact bt_singleton2 0x22 ((escapeChars s.toList).utf8Encode ++
+      ([0x22] : List UInt8).toByteArray ++ post)
+  rw [show (bt b i == 0x22) = true by rw [hbt]; rfl]
+  simp only [if_true]
+  have hbaux : b = (pre ++ (['"'].utf8Encode)) ++
+      (escapeChars ([] ++ [] ++ s.toList)).utf8Encode ++ (['"'].utf8Encode) ++ post := by
+    rw [hb]
+    simp [List.append_assoc, ByteArray.append_assoc]
+  have hqsz : (['"'].utf8Encode).size = 1 := by decide
+  have hi' : i + 1 = (pre ++ (['"'].utf8Encode)).size +
+      (escapeChars ([] ++ [])).utf8Encode.size := by
+    rw [hi]
+    simp [ByteArray.size_append, hqsz, escapeChars]
+  have hstart' : i + 1 = (pre ++ (['"'].utf8Encode)).size +
+      (escapeChars []).utf8Encode.size := by
+    rw [hi]
+    simp [ByteArray.size_append, hqsz, escapeChars]
+  have hres := strGo_render_aux b (pre ++ (['"'].utf8Encode)) post [] [] s.toList
+    (i + 1) (i + 1) fuel .empty false hbaux rfl (Or.inr rfl)
+    (by simp [String.toUTF8_ofList']) hstart' hi' hfuel
+  rw [hres]
+  congr 1
+  rw [hbytes]
+  simp [ByteArray.size_append, Nat.add_assoc, hqsz]
+
+end LeanJson.Fast
+
