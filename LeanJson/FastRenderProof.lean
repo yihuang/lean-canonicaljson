@@ -1314,3 +1314,25 @@ theorem ValOk_arr (xs : List Json) (ih : ElemsOk xs) : ValOk (.arr xs) := by
     simp
     omega]
   simp
+
+/-! ## The object loop -/
+
+theorem MembersOk_nil : MembersOk [] := by
+  intro _ b pre post acc fuel hb hacc hfuel
+  have hacc0 : acc = [] := hacc rfl
+  subst hacc0
+  have hbody : b = pre ++ (([0x7D] : List UInt8).toByteArray ++ post) := by
+    rw [hb, members_nil_utf8]
+    simp only [ByteArray.append_assoc, ByteArray.empty_append]
+  obtain ⟨fuel', rfl⟩ : ∃ fuel', fuel = fuel' + 1 := ⟨fuel - 1, by
+    have := membersFuelB_pos ([] : List KV); omega⟩
+  rw [objGo.eq_2]
+  have hbt : bt b pre.size = 0x7D := by
+    rw [hbody, ← ByteArray.append_assoc]
+    exact bt_byte_head_of pre post 0x7D
+  rw [show (([].isEmpty : Bool) && (bt b pre.size == 0x7D)) = true from by
+    rw [show (bt b pre.size == 0x7D) = true from by rw [hbt]; rfl]
+    rfl]
+  simp only [if_true, members_nil_utf8]
+  simp
+
