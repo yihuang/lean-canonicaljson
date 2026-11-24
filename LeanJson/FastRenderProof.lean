@@ -1235,3 +1235,82 @@ theorem ElemsOk_cons (x : Json) (xs : List Json) (ihx : ValOk x) (ihxs : ElemsOk
         simp
         omega
       rw [hlist, hsz]
+
+theorem kv_chars_zero (k : JStr) (v : Json) :
+    bt (KV.chars (KV.mk k v)).utf8Encode 0 = 0x22 := by
+  have h := kv_chars_first_byte ByteArray.empty k v ByteArray.empty
+  simpa using h
+
+theorem membersChars_zero (m : KV) (ms : List KV) (rest : ByteArray) :
+    bt ((membersChars (m :: ms)).utf8Encode ++ rest) 0 = 0x22 := by
+  have hpos : 0 < ((KV.chars m).utf8Encode).size := by
+    cases m with
+    | mk k v =>
+        rw [kv_chars_utf8, ByteArray.size_append, ByteArray.size_append]
+        have h1 : 0 < (encodeString k).utf8Encode.size := by
+          rw [encodeString_utf8, ByteArray.size_append, ByteArray.size_append]
+          have h2 : 0 < (['"'].utf8Encode).size := by rw [quoteBytes]; simp
+          omega
+        omega
+  cases ms with
+  | nil =>
+      rw [members_singleton_utf8]
+      rw [bt_append_left (a := (KV.chars m).utf8Encode) hpos]
+      cases m with
+      | mk k v => exact kv_chars_zero k v
+  | cons n ns =>
+      rw [members_cons_utf8]
+      rw [show ((KV.chars m).utf8Encode ++ ([0x2C] : List UInt8).toByteArray ++
+          (membersChars (n :: ns)).utf8Encode) ++ rest =
+          (KV.chars m).utf8Encode ++ (([0x2C] : List UInt8).toByteArray ++
+            ((membersChars (n :: ns)).utf8Encode ++ rest)) from by
+        simp only [ByteArray.append_assoc]]
+      rw [bt_append_left (a := (KV.chars m).utf8Encode) hpos]
+      cases m with
+      | mk k v => exact kv_chars_zero k v
+
+theorem membersChars_head_ne_rbrace (pre : ByteArray) (m : KV) (ms : List KV) (tail : ByteArray) :
+    bt (pre ++ (membersChars (m :: ms)).utf8Encode ++ tail) pre.size ≠ 0x7D := by
+  rw [show pre ++ (membersChars (m :: ms)).utf8Encode ++ tail =
+    pre ++ ((membersChars (m :: ms)).utf8Encode ++ tail) from by
+    simp only [ByteArray.append_assoc]]
+  rw [show bt (pre ++ ((membersChars (m :: ms)).utf8Encode ++ tail)) pre.size =
+    bt ((membersChars (m :: ms)).utf8Encode ++ tail) 0 from bt_prefix pre _]
+  rw [membersChars_zero]
+  decide
+
+theorem ValOk_arr (xs : List Json) (ih : ElemsOk xs) : ValOk (.arr xs) := by
+  intro hwf b pre post i fuel hb hi hs hfuel
+  rw [Json.WF.eq_5] at hwf
+  rw [show fuel + 1 = Nat.succ fuel from rfl, val.eq_2]
+  try dsimp only
+  have h5B : bt b i = 0x5B := by
+    rw [hb, hi, rb_arr]
+    simp only [ByteArray.append_assoc]
+    rw [← ByteArray.append_assoc]
+    exact bt_byte_head_of pre _ 0x5B
+  have f1 : (bt b i == 0x6E) = false := by rw [h5B]; decide
+  have f2 : (bt b i == 0x74) = false := by rw [h5B]; decide
+  have f3 : (bt b i == 0x66) = false := by rw [h5B]; decide
+  have f4 : (bt b i == 0x22) = false := by rw [h5B]; decide
+  have h5Bt : (bt b i == 0x5B) = true := by rw [h5B]; rfl
+  have hfuel' : elemsFuelB xs ≤ fuel := by
+    have h := hfuel; rw [valFuel_arr] at h; exact h
+  have hbA : b = ((pre ++ ([0x5B] : List UInt8).toByteArray) ++ (elemsChars xs).utf8Encode ++
+      ([0x5D] : List UInt8).toByteArray) ++ post := by
+    rw [hb, rb_arr]
+    simp only [ByteArray.append_assoc]
+  have harr := ih hwf b (pre ++ ([0x5B] : List UInt8).toByteArray) post [] fuel hbA
+    (by intro h; rfl) hfuel'
+  rw [show i + 1 = (pre ++ ([0x5B] : List UInt8).toByteArray).size from by
+    rw [hi, ByteArray.size_append]; simp]
+  rw [f1, f2, f3, f4, h5Bt]
+  simp only [Bool.false_eq_true, if_true, if_false]
+  rw [harr]
+  dsimp only
+  rw [show (pre ++ ([0x5B] : List UInt8).toByteArray).size +
+      (elemsChars xs).utf8Encode.size + 1 = i + (renderBytes (.arr xs)).size from by
+    rw [hi, ByteArray.size_append, size_rb_arr]
+    simp
+    omega]
+  simp
