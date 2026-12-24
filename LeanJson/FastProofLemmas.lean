@@ -492,7 +492,7 @@ theorem hexDigitVal_pair (n : Nat) (h : n < 32) :
 theorem utf8Encode_ascii_list (cs : List Char) (hs : ∀ c ∈ cs, c.utf8Size = 1) :
     cs.utf8Encode = (cs.map (fun c => c.val.toUInt8)).toByteArray := by
   induction cs with
-  | nil => simp [List.utf8Encode]
+  | nil => simp [List.utf8Encode]; rfl
   | cons c cs ih =>
       have hc : c.utf8Size = 1 := hs c (by simp)
       have hcs : ∀ d ∈ cs, d.utf8Size = 1 := by

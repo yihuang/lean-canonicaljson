@@ -120,6 +120,7 @@ theorem strGo_render_aux
           | zero => omega
           | succ fuel =>
             rw [strGo.eq_2]
+            dsimp only []
             have hb' : b = (pre ++ (escapeChars (e ++ r)).utf8Encode) ++ (['"'].utf8Encode) ++ post := by
               rw [hb]
               simp [escapeChars_append']
