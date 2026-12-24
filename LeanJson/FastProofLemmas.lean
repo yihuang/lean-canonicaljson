@@ -207,7 +207,7 @@ theorem strGo_bytes (pre tail : ByteArray) (bs : List UInt8) (start : Nat)
       have hbt : bt (pre ++ ([b].toByteArray ++ (bs.toByteArray ++ tail))) pre.size = b := by
         rw [bt_prefix, bt_singleton]
       rw [show fuel + (b :: bs).length = (fuel + bs.length) + 1 by
-        simp [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]]
+        simp [Nat.add_assoc]]
       rw [strGo.eq_2]
       simp only [hbt, beq_iff_eq, hb.1, hb.2.1, hb.2.2, ite_false]
       rw [← ByteArray.append_assoc (a := pre) (b := [b].toByteArray) (c := bs.toByteArray ++ tail)]
@@ -215,7 +215,7 @@ theorem strGo_bytes (pre tail : ByteArray) (bs : List UInt8) (start : Nat)
       have hstep := ih (pre := pre ++ [b].toByteArray) (fuel := fuel) hrest
       simp only [ByteArray.size_append, List.size_toByteArray, List.length_singleton] at hstep
       rw [hstep]
-      simp [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
+      simp [Nat.add_comm, Nat.add_left_comm]
 
 
 
@@ -366,8 +366,8 @@ theorem hexDigitVal_ascii (x : Nat) (hx : x < 128) :
     have hle2 : UInt8.ofNat x ≤ (0x39 : UInt8) := by
       rw [UInt8.le_iff_toNat_le, hxnat, h39]; exact h1.2
     simp only [hexDigitVal]
-    rw [if_pos (by simp [hle, hle2])]
-    simp only [h1, ite_true]
+    rw [ite_eq_left (by simp [hle, hle2])]
+    simp only [h1]
     exact u8_ext_eq_ofNat (by omega) (by rw [UInt8.toNat_sub_of_le _ _ hle, hxnat, h30])
   · have hnot1 : ¬ ((0x30 : UInt8) ≤ UInt8.ofNat x ∧ UInt8.ofNat x ≤ 0x39) := by
       rintro ⟨hA, hB⟩
@@ -383,9 +383,9 @@ theorem hexDigitVal_ascii (x : Nat) (hx : x < 128) :
       have hle2 : UInt8.ofNat x ≤ (0x46 : UInt8) := by
         rw [UInt8.le_iff_toNat_le, hxnat, h46]; exact h2.2
       simp only [hexDigitVal]
-      rw [if_neg (by simp [hnot1])]
-      rw [if_pos (by simp [hle, hle2])]
-      simp only [h1, h2, ite_true, ite_false]
+      rw [ite_eq_right (by simp [hnot1])]
+      rw [ite_eq_left (by simp [hle, hle2])]
+      simp only [h1, h2, ite_false]
       exact u8_ext_eq_ofNat (by omega) (by rw [UInt8.toNat_sub_of_le _ _ hle37, hxnat, h37])
     · have hnot2 : ¬ ((0x41 : UInt8) ≤ UInt8.ofNat x ∧ UInt8.ofNat x ≤ 0x46) := by
         rintro ⟨hA, hB⟩
@@ -394,8 +394,8 @@ theorem hexDigitVal_ascii (x : Nat) (hx : x < 128) :
         · rw [UInt8.le_iff_toNat_le, hxnat, h41] at hA; exact hA
         · rw [UInt8.le_iff_toNat_le, hxnat, h46] at hB; exact hB
       simp only [hexDigitVal]
-      rw [if_neg (by simp [hnot1])]
-      rw [if_neg (by simp [hnot2])]
+      rw [ite_eq_right (by simp [hnot1])]
+      rw [ite_eq_right (by simp [hnot2])]
       simp only [h1, h2, ite_false]
 
 theorem hexDigitVal_hexDigit (n : Nat) (h : n < 16) :
@@ -431,12 +431,12 @@ theorem hexDigitVal_hexDigit (n : Nat) (h : n < 16) :
   · have hc : (Char.ofNat (48 + n)).toNat = 48 + n := Char.toNat_ofNat_isValid (by omega)
     rw [hc]
     have hcon : 0x30 ≤ 48 + n ∧ 48 + n ≤ 0x39 := by omega
-    simp [hcon, hn]
+    simp [hcon]
   · have hc : (Char.ofNat (55 + n)).toNat = 55 + n := Char.toNat_ofNat_isValid (by omega)
     rw [hc]
     have hcon1 : ¬ (0x30 ≤ 55 + n ∧ 55 + n ≤ 0x39) := by omega
     have hcon2 : 0x41 ≤ 55 + n ∧ 55 + n ≤ 0x46 := by omega
-    simp [hcon1, hcon2, hn]
+    simp [hcon1, hcon2]
 
 
 
@@ -514,8 +514,8 @@ theorem escapeChar_control_size (c : Char)
     (h12 : c ≠ '\x0C') (h13 : c ≠ '\x0D')
     (hctrl : c.toNat < 0x20) : (escapeChar c).utf8Encode.size = 6 := by
   unfold escapeChar
-  rw [if_neg hq, if_neg hb, if_neg h8, if_neg h9, if_neg h10, if_neg h12, if_neg h13,
-    if_pos hctrl]
+  rw [ite_eq_right hq, ite_eq_right hb, ite_eq_right h8, ite_eq_right h9, ite_eq_right h10, ite_eq_right h12, ite_eq_right h13,
+    ite_eq_left hctrl]
   rw [ascii_list_utf8Encode_size]
   · rfl
   · intro d hd
@@ -526,7 +526,7 @@ theorem escapeChar_control_size (c : Char)
 
 theorem strGo_escape_control (pre tail : ByteArray) (c : Char) (start : Nat)
     (acc : ByteArray) (saw : Bool) (fuel : Nat)
-    (hq : c ≠ '"') (hb : c ≠ '\\')
+    (_hq : c ≠ '"') (_hb : c ≠ '\\')
     (h8 : c ≠ '\x08') (h9 : c ≠ '\x09') (h10 : c ≠ '\x0A')
     (h12 : c ≠ '\x0C') (h13 : c ≠ '\x0D')
     (hctrl : c.toNat < 0x20) :
@@ -682,13 +682,13 @@ theorem strGo_escape_any (pre tail : ByteArray) (c : Char) (start : Nat)
               · by_cases hctrl : c.toNat < 0x20
                 · have hesc : escapeChar c = ['\\', 'u', '0', '0', hexDigit (c.toNat / 16 % 16), hexDigit (c.toNat % 16)] := by
                     unfold escapeChar
-                    rw [if_neg hq, if_neg hb, if_neg h8, if_neg h9, if_neg h10, if_neg h12, if_neg h13, if_pos hctrl]
+                    rw [ite_eq_right hq, ite_eq_right hb, ite_eq_right h8, ite_eq_right h9, ite_eq_right h10, ite_eq_right h12, ite_eq_right h13, ite_eq_left hctrl]
                   rw [escapeChar_control_size c hq hb h8 h9 h10 h12 h13 hctrl, hesc]
                   exact strGo_escape_control pre tail c start acc saw fuel hq hb h8 h9 h10 h12 h13 hctrl
                 · exfalso
                   apply hEsc
                   unfold escapeChar
-                  rw [if_neg hq, if_neg hb, if_neg h8, if_neg h9, if_neg h10, if_neg h12, if_neg h13, if_neg hctrl]
+                  rw [ite_eq_right hq, ite_eq_right hb, ite_eq_right h8, ite_eq_right h9, ite_eq_right h10, ite_eq_right h12, ite_eq_right h13, ite_eq_right hctrl]
 end LeanJson.Fast
 namespace LeanJson.Fast
 
@@ -730,8 +730,8 @@ theorem escapeChar_utf8Size_one_of_ne_singleton {c : Char} (h : escapeChar c ≠
                 · exfalso
                   apply h
                   unfold escapeChar
-                  rw [if_neg hq, if_neg hb, if_neg h8, if_neg h9, if_neg h10, if_neg h12,
-                    if_neg h13, if_neg hctrl]
+                  rw [ite_eq_right hq, ite_eq_right hb, ite_eq_right h8, ite_eq_right h9, ite_eq_right h10, ite_eq_right h12,
+                    ite_eq_right h13, ite_eq_right hctrl]
 
 end LeanJson.Fast
 
@@ -769,8 +769,8 @@ theorem escapeChar_eq_singleton_imp {c : Char} (h : escapeChar c = [c]) :
       have hesc : escapeChar c = ['\\', 'u', '0', '0', hexDigit (c.toNat / 16 % 16),
           hexDigit (c.toNat % 16)] := by
         unfold escapeChar
-        rw [if_neg hq, if_neg hb, if_neg h8, if_neg h9, if_neg h10, if_neg h12, if_neg h13,
-          if_pos hlt]
+        rw [ite_eq_right hq, ite_eq_right hb, ite_eq_right h8, ite_eq_right h9, ite_eq_right h10, ite_eq_right h12, ite_eq_right h13,
+          ite_eq_left hlt]
       rw [hesc] at h
       simp at h
     · omega

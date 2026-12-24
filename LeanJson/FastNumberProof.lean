@@ -455,7 +455,7 @@ theorem frac_end (pre : ByteArray) (neg : Bool) (ip f : Nat)
       if neg && ip == 0 then none
       else some (Num.int (if neg then -(Int.ofNat ip) else Int.ofNat ip), pre.size) := by
   rw [show f + 1 = Nat.succ f from rfl, frac.eq_2,
-    if_neg (by intro h; exact hdot (beq_iff_eq.mp h))]
+    ite_eq_right (by intro h; exact hdot (beq_iff_eq.mp h))]
 
 theorem bt_dot (pre : ByteArray) (rest : ByteArray) :
     bt (pre ++ [0x2E].toByteArray ++ rest) pre.size = 0x2E := by
@@ -508,7 +508,7 @@ theorem frac_dot (pre : ByteArray) (fd : List Char) (neg : Bool) (ip F : Nat)
       rw [hidx]
       exact hstop
     rw [show F + 1 = Nat.succ F from rfl, frac.eq_2,
-      if_pos (beq_iff_eq.mpr hdot), if_pos hdig]
+      ite_eq_left (beq_iff_eq.mpr hdot), ite_eq_left hdig]
     have hgo := digitsGo_decDigits_le (pre := pre ++ [0x2E].toByteArray) (ds := c :: cs)
       (F := F) (acc := 0) hds (by simpa using hle) hstop'
     have hsz : (pre ++ [0x2E].toByteArray).size = pre.size + 1 := by
@@ -640,9 +640,9 @@ theorem num_zero_scan (pre : ByteArray) (f : Nat) :
     simp
   rw [show f + 3 = (f + 2) + 1 from rfl, num.eq_2]
   dsimp only
-  simp only [h0, hz, hz0, Bool.false_eq_true, if_true, if_false]
+  simp only [h0, hz, hz0, Bool.false_eq_true, ite_true, ite_false]
   rw [← hsz, frac_end _ false 0 (f + 1) (bt_end_ne_dot _)]
-  simp [hsz]
+  simp
 
 
 theorem utf8Encode_digit_cons (d : Nat) (rest : List Char) (hd : d < 10) :
@@ -675,7 +675,7 @@ theorem num_uint_scan (pre : ByteArray) (ds : List Char) (d : Nat) (rest : List 
     exact bt_end_isDigit_false _
   rw [show f + ds.length + 2 = (f + ds.length + 1) + 1 from rfl, num.eq_2]
   dsimp only
-  simp only [hb0, hne2D, hne30, h31, Bool.false_eq_true, if_true, if_false]
+  simp only [hb0, hne2D, hne30, h31, Bool.false_eq_true, ite_true, ite_false]
   have hgo := digitsGo_decDigits_le (pre := pre) (ds := ds) (F := f + ds.length + 1) (acc := 0)
     hdig (by omega) hstop
   rw [hgo]
@@ -740,7 +740,7 @@ theorem num_signed_scan (pre : ByteArray) (ds : List Char) (d : Nat) (rest : Lis
     exact fun hh => hpos (beq_iff_eq.mp hh)
   rw [show f + ds.length + 3 = (f + ds.length + 2) + 1 from rfl, num.eq_2]
   dsimp only
-  simp only [hdd, hb0, hb1, hne2D, hne30, h31, Bool.false_eq_true, if_true, if_false]
+  simp only [hdd, hb0, hb1, hne30, h31, Bool.false_eq_true, ite_true, ite_false]
   have hgo := digitsGo_decDigits_le (pre := pre ++ [0x2D].toByteArray) (ds := ds)
     (F := f + ds.length + 2) (acc := 0) hdig (by omega)
     (by rw [hszp]; exact hstop)
@@ -749,7 +749,7 @@ theorem num_signed_scan (pre : ByteArray) (ds : List Char) (d : Nat) (rest : Lis
   dsimp only
   rw [hszp, ← hbsz, frac_end (pre ++ [0x2D].toByteArray ++ ds.utf8Encode) true _
     (f + ds.length + 1) (bt_end_ne_dot _)]
-  simp [hbsz, decDigitsVal, hposb]
+  simp [decDigitsVal, hposb]
 
 /-! ## The number reader on `.dec` renderings -/
 
@@ -821,7 +821,7 @@ theorem num_dec_dot_scan (pre : ByteArray) (n : Nat) (int fd : List Char) (d : N
   rw [show f + (int.length + fd.length + 1) + 2 =
     (f + (int.length + fd.length + 1) + 1) + 1 from rfl, num.eq_2]
   dsimp only
-  simp only [hb0, hne2D, hne30, h31, Bool.false_eq_true, if_true, if_false]
+  simp only [hb0, hne2D, hne30, h31, Bool.false_eq_true, ite_true, ite_false]
   have hgo := digitsGo_decDigits_le_tail (pre := pre) (ds := int)
     (tail := [0x2E].toByteArray ++ fd.utf8Encode) (F := f + (int.length + fd.length + 1) + 1)
     (acc := 0) hint (by omega) hstop
@@ -847,7 +847,7 @@ theorem num_dec_dot_scan (pre : ByteArray) (n : Nat) (int fd : List Char) (d : N
     rw [Nat.mul_comm] at h
     exact h
   have hmodb : ((n % 10 == 0) : Bool) = false := beq_nat_false_of_ne hmod
-  simp only [hmant, hmodb, Bool.false_eq_true, if_true, if_false]
+  simp only [hmant, hmodb, Bool.false_eq_true, ite_false]
   simp only [Nat.add_assoc]
   congr 2
   omega
@@ -900,7 +900,7 @@ theorem digitsGo_at (b : ByteArray) (ds : List Char) (i0 F acc : Nat)
         rw [h] at hstop
         rw [show i0 + (cs.length + 1) = i0 + 1 + cs.length from by omega] at hstop
         exact hstop
-      rw [digitsGo.eq_2, hdig, hb0, if_pos rfl]
+      rw [digitsGo.eq_2, hdig, hb0, ite_eq_left rfl]
       have hrec := ih (i0 := i0 + 1) (F := F')
         (acc := acc * 10 + (c.val.toUInt8 - 0x30).toNat) hcs hF' hbyte' hstop'
       rw [hrec]
@@ -912,7 +912,7 @@ theorem digitsGo_at (b : ByteArray) (ds : List Char) (i0 F acc : Nat)
 
 /-- `frac` meeting a decimal point at index `i0`. -/
 theorem frac_dot_at (b : ByteArray) (i0 : Nat) (neg : Bool) (ip F : Nat) (fd : List Char)
-    (hfd : IsDecDigits fd) (hfdne : fd ≠ [])
+    (hfd : IsDecDigits fd) (_hfdne : fd ≠ [])
     (hdot : bt b i0 = 0x2E)
     (hdig : isDigit (bt b (i0 + 1)) = true)
     (hbyte : ∀ (k : Nat) (hk : k < fd.length), bt b (i0 + 1 + k) = (fd[k]'hk).val.toUInt8)
@@ -924,7 +924,7 @@ theorem frac_dot_at (b : ByteArray) (i0 : Nat) (neg : Bool) (ip F : Nat) (fd : L
             else Int.ofNat (ip * 10 ^ fd.length + decDigitsVal fd)) fd.length,
           i0 + 1 + fd.length)) := by
   rw [show F + 1 = Nat.succ F from rfl, frac.eq_2,
-    if_pos (beq_iff_eq.mpr hdot), if_pos hdig]
+    ite_eq_left (beq_iff_eq.mpr hdot), ite_eq_left hdig]
   have hgo := digitsGo_at b fd (i0 + 1) F 0 hfd hle hbyte hstop
   rw [hgo]
   dsimp only
@@ -935,7 +935,7 @@ theorem frac_dot_at (b : ByteArray) (i0 : Nat) (neg : Bool) (ip F : Nat) (fd : L
 /-- The number reader on a digit run followed by a decimal point (generic). -/
 theorem num_digit_dot_at (b : ByteArray) (i i0 : Nat) (neg : Bool) (n : Nat)
     (int fd : List Char) (d : Nat) (rest : List Char) (f : Nat)
-    (hint_eq : int = Nat.digitChar d :: rest) (hd1 : 1 ≤ d) (hd9 : d ≤ 9)
+    (_hint_eq : int = Nat.digitChar d :: rest) (hd1 : 1 ≤ d) (hd9 : d ≤ 9)
     (hint : IsDecDigits int) (hfd : IsDecDigits fd) (hfdne : fd ≠ [])
     (hip : decDigitsVal int = n / 10 ^ fd.length)
     (hfp : decDigitsVal fd = n % 10 ^ fd.length)
@@ -958,7 +958,7 @@ theorem num_digit_dot_at (b : ByteArray) (i i0 : Nat) (neg : Bool) (n : Nat)
     (f + (int.length + fd.length + 1) + 1) + 1 from rfl, num.eq_2]
   dsimp only
   rw [hstart, hneg, hb0]
-  simp only [hne2D, hne30, h31, Bool.false_eq_true, if_true, if_false]
+  simp only [hne30, h31, Bool.false_eq_true, ite_true, ite_false]
   have hgo := digitsGo_at b int i0 (f + (int.length + fd.length + 1) + 1) 0
     hint (by omega) hbyte hstopint
   rw [hgo]
@@ -985,7 +985,7 @@ theorem num_digit_dot_at (b : ByteArray) (i i0 : Nat) (neg : Bool) (n : Nat)
     exact h
   have hmodb : ((n % 10 == 0) : Bool) = false := beq_nat_false_of_ne hmod
   rw [hmant, hmodb]
-  simp only [Bool.false_eq_true, if_true, if_false]
+  simp only [Bool.false_eq_true, ite_false]
 
 /-- The number reader on `0.` followed by a digit run (generic). -/
 theorem num_zero_dot_at (b : ByteArray) (i i0 : Nat) (neg : Bool) (n : Nat)
@@ -1007,7 +1007,7 @@ theorem num_zero_dot_at (b : ByteArray) (i i0 : Nat) (neg : Bool) (n : Nat)
   rw [show f + (fd.length + 2) + 2 = (f + (fd.length + 2) + 1) + 1 from rfl, num.eq_2]
   dsimp only
   rw [hstart, hneg, hb0]
-  simp only [hz, hz0, Bool.false_eq_true, if_true, if_false]
+  simp only [hz0, ite_true]
   have hfrac := frac_dot_at b (i0 + 1) neg 0 (f + (fd.length + 2)) fd hfd hfdne hdot
     (by rwa [show i0 + 1 + 1 = (i0 + 1) + 1 from rfl] at hdig)
     (by
@@ -1020,7 +1020,7 @@ theorem num_zero_dot_at (b : ByteArray) (i i0 : Nat) (neg : Bool) (n : Nat)
     (by omega)
   rw [hfrac]
   have hmodb : ((n % 10 == 0) : Bool) = false := beq_nat_false_of_ne hmod
-  simp only [Nat.zero_mul, Nat.zero_add, hval, hmodb, Bool.false_eq_true, if_true, if_false]
+  simp only [Nat.zero_mul, Nat.zero_add, hval, hmodb, Bool.false_eq_true, ite_false]
 
 /-- `num_dec_dot_scan` with the body in right-nested form. -/
 theorem num_dec_dot_scan' (pre : ByteArray) (n : Nat) (int fd : List Char) (d : Nat)
@@ -1093,7 +1093,7 @@ theorem num_render_go_int (pre : ByteArray) (i : Int) (f : Nat) :
       ascii_list_utf8Encode_size _ (fun c hc => IsDecDigits.utf8Size_one hdig hc)
     by_cases hneg : i < 0
     · have hch : (if i < 0 then ['-'] else []) ++ Nat.toDigits 10 i.natAbs =
-          ['-'] ++ Nat.toDigits 10 i.natAbs := by rw [if_pos hneg]
+          ['-'] ++ Nat.toDigits 10 i.natAbs := by rw [ite_eq_left hneg]
       rw [hch, sing_dash_utf8]
       rw [show (['-'] ++ Nat.toDigits 10 i.natAbs).length =
         (Nat.toDigits 10 i.natAbs).length + 1 from by
@@ -1111,7 +1111,7 @@ theorem num_render_go_int (pre : ByteArray) (i : Int) (f : Nat) :
         omega
       rw [hidx]
     · have hch : (if i < 0 then ['-'] else []) ++ Nat.toDigits 10 i.natAbs =
-          Nat.toDigits 10 i.natAbs := by rw [if_neg hneg, List.nil_append]
+          Nat.toDigits 10 i.natAbs := by rw [ite_eq_right hneg, List.nil_append]
       rw [hch]
       rw [num_uint_scan pre (Nat.toDigits 10 i.natAbs) d rest f hdst hd1 hd9 hdig]
       rw [decDigitsVal_toDigits, ofNat_natAbs (by omega)]
@@ -1259,7 +1259,7 @@ theorem num_dec_dot_scan_neg (pre : ByteArray) (n : Nat) (int fd : List Char) (d
   rw [show f + (int.length + fd.length + 2) + 2 =
     (f + (int.length + fd.length + 2) + 1) + 1 from rfl, num.eq_2]
   dsimp only
-  simp only [hb0, hdd, hb1, hne2D, hne30, h31, Bool.false_eq_true, if_true, if_false]
+  simp only [hb0, hdd, hb1, hne30, h31, Bool.false_eq_true, ite_true, ite_false]
   have hgo := digitsGo_at (pre ++ ([0x2D].toByteArray ++ (int.utf8Encode ++
     ([0x2E].toByteArray ++ fd.utf8Encode)))) int (pre.size + 1)
     (f + (int.length + fd.length + 2) + 1) 0 hint (by omega) hbyte hstopint
@@ -1289,7 +1289,7 @@ theorem num_dec_dot_scan_neg (pre : ByteArray) (n : Nat) (int fd : List Char) (d
     exact h
   have hmodb : ((n % 10 == 0) : Bool) = false := beq_nat_false_of_ne hmod
   rw [hmant, hmodb]
-  simp only [Bool.false_eq_true, if_true, if_false]
+  simp only [Bool.false_eq_true, ite_true, ite_false]
   have hidx : pre.size + 1 + int.length + 1 + fd.length =
       pre.size + (int.length + fd.length + 2) := by omega
   rw [hidx]
@@ -1362,7 +1362,7 @@ theorem num_dec_zero_scan (pre : ByteArray) (n : Nat) (fd : List Char) (f : Nat)
       have h := hbyte k hk
       rwa [show pre.size + 1 + 1 + k = pre.size + 1 + 1 + k from rfl] at h)
     hstop]
-  simp only [Bool.false_eq_true, if_false]
+  simp only [Bool.false_eq_true, ite_false]
   have hidx : pre.size + 1 + 1 + fd.length = pre.size + (fd.length + 2) := by omega
   rw [hidx]
 
@@ -1452,7 +1452,7 @@ theorem num_dec_zero_scan_neg (pre : ByteArray) (n : Nat) (fd : List Char) (f : 
       have h := hstop
       rwa [show pre.size + 1 + 1 + 1 + fd.length =
         (pre.size + 1) + 1 + 1 + fd.length from by omega] at h)]
-  simp only [Bool.false_eq_true, if_false, if_true]
+  simp only [ite_true]
   have hidx : (pre.size + 1) + 1 + 1 + fd.length = pre.size + 1 + (fd.length + 2) := by omega
   rw [hidx]
 
@@ -1475,7 +1475,7 @@ theorem num_render_go_dec (pre : ByteArray) (m : Int) (k : Nat) (hk : k ≠ 0)
   by_cases hlt : k < (Nat.toDigits 10 m.natAbs).length
   · let int : List Char := (Nat.toDigits 10 m.natAbs).take ((Nat.toDigits 10 m.natAbs).length - k)
     let fd : List Char := (Nat.toDigits 10 m.natAbs).drop ((Nat.toDigits 10 m.natAbs).length - k)
-    rw [if_pos hlt]
+    rw [ite_eq_left hlt]
     show num (pre ++ (Num.signChars (m < 0) ++ (int ++ '.' :: fd)).utf8Encode)
         (f + (Num.signChars (m < 0) ++ (int ++ '.' :: fd)).length + 2) pre.size
       = some (Num.dec m k, pre.size + (Num.signChars (m < 0) ++ (int ++ '.' :: fd)).utf8Encode.size)
@@ -1567,7 +1567,7 @@ theorem num_render_go_dec (pre : ByteArray) (m : Int) (k : Nat) (hk : k ≠ 0)
       rw [ofNat_natAbs (by omega), ← hfdlen, hsz]
   · let fd : List Char := List.replicate (k - (Nat.toDigits 10 m.natAbs).length) '0' ++
       Nat.toDigits 10 m.natAbs
-    rw [if_neg hlt]
+    rw [ite_eq_right hlt]
     show num (pre ++ (Num.signChars (m < 0) ++ ('0' :: '.' :: fd)).utf8Encode)
         (f + (Num.signChars (m < 0) ++ ('0' :: '.' :: fd)).length + 2) pre.size
       = some (Num.dec m k, pre.size + (Num.signChars (m < 0) ++ ('0' :: '.' :: fd)).utf8Encode.size)
@@ -1690,7 +1690,7 @@ theorem utf8Encode_size_of_toNat_lt (ds : List Char) (h : ∀ c ∈ ds, c.toNat 
 
 theorem Num.chars_utf8Encode_size (n : Num) :
     n.chars.utf8Encode.size = n.chars.length :=
-  utf8Encode_size_of_toNat_lt n.chars (fun c hc => Num.chars_toNat_lt hc)
+  utf8Encode_size_of_toNat_lt n.chars (fun _ hc => Num.chars_toNat_lt hc)
 
 theorem num_render_go (pre : ByteArray) (n : Num) (hn : n.WF) (f : Nat) :
     num (pre ++ n.chars.utf8Encode) (f + n.chars.length + 2) pre.size

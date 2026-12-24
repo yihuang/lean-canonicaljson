@@ -23,7 +23,7 @@ theorem parse_eq_parseChecked (b : ByteArray) : parse b = parseChecked b := rfl
 /-- On any input where the raw scan succeeds and passes `canonicalB`, `parse`
 and `parseChecked` agree. -/
 theorem parse_eq_parseChecked_of_canonicalB {b : ByteArray} {j : Json}
-    (hs : scanFast b = some j) (hc : canonicalB b j = true) :
+    (_hs : scanFast b = some j) (_hc : canonicalB b j = true) :
     parse b = parseChecked b := rfl
 
 /-- Soundness: whatever `parse` returns is well formed and renders to the

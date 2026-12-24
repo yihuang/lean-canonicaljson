@@ -7,7 +7,7 @@ theorem escapeChars_raw_cons (c : Char) (l : List Char) (h : escapeChar c = [c])
   simp [escapeChars, h]
 
 theorem raw_body_decomp (e r l : List Char) (c : Char)
-    (hraw : escapeChars r = r) (hrawc : escapeChar c = [c]) :
+    (_hraw : escapeChars r = r) (hrawc : escapeChar c = [c]) :
     (escapeChars (e ++ r ++ c :: l)).utf8Encode =
       (escapeChars (e ++ r)).utf8Encode ++ (String.utf8EncodeChar c).toByteArray ++
         (escapeChars l).utf8Encode := by
@@ -82,7 +82,7 @@ theorem strGo_state_out (b pre : ByteArray) (tail : ByteArray) (e r : List Char)
     exact extract_mid _ _ _
   rcases hsaw with hs | he
   · subst saw
-    rw [if_pos rfl, hacc, String.toUTF8_ofList', hext, hraw,
+    rw [ite_eq_left rfl, hacc, String.toUTF8_ofList', hext, hraw,
       ← List.utf8Encode_append, String.toUTF8_ofList']
   · subst e
     have hacc0 : acc = ByteArray.empty := by simpa [String.toUTF8_ofList'] using hacc
@@ -91,11 +91,11 @@ theorem strGo_state_out (b pre : ByteArray) (tail : ByteArray) (e r : List Char)
       simpa [hstart0] using hext
     cases saw with
     | false =>
-        simp only [Bool.false_eq_true, if_false]
-        simp [hext0, hraw, String.toUTF8_ofList']
+        simp only [Bool.false_eq_true, ite_false]
+        simp [hext0, hraw]
     | true =>
-        simp only [if_true]
-        simp [hacc0, hext0, hraw, String.toUTF8_ofList']
+        simp only [ite_true]
+        simp [hacc0, hext0, hraw]
 
 set_option maxHeartbeats 1000000 in
 theorem strGo_render_aux
@@ -151,7 +151,7 @@ theorem strGo_render_aux
                 (String.ofList (e ++ r)).toUTF8 := by
               rcases hsaw with hs | he
               · subst saw
-                rw [if_pos rfl, hacc, String.toUTF8_ofList', hext, hraw,
+                rw [ite_eq_left rfl, hacc, String.toUTF8_ofList', hext, hraw,
                   ← List.utf8Encode_append, String.toUTF8_ofList']
               · subst e
                 have hacc0 : acc = ByteArray.empty := by simpa [String.toUTF8_ofList'] using hacc
@@ -160,13 +160,13 @@ theorem strGo_render_aux
                   simpa [hstart0] using hext
                 cases saw with
                 | false =>
-                    simp only [Bool.false_eq_true, if_false]
-                    simp [hext0, hraw, String.toUTF8_ofList']
+                    simp only [Bool.false_eq_true, ite_false]
+                    simp [hext0, hraw]
                 | true =>
-                    simp only [if_true]
-                    simp [hacc0, hext0, hraw, String.toUTF8_ofList']
+                    simp only [ite_true]
+                    simp [hacc0, hext0, hraw]
             rw [show (bt b i == 0x22) = true by rw [hbt]; rfl]
-            simp only [if_true, hout]
+            simp only [ite_true, hout]
             rw [String.toUTF8_ofList', String.fromUTF8?_utf8Encode_ofList]
             simp [escapeChars]
   | cons c l ih =>
@@ -295,11 +295,11 @@ theorem strAt_render (s : String) (b pre post : ByteArray) (i fuel : Nat)
     exact bt_singleton2 0x22 ((escapeChars s.toList).utf8Encode ++
       ([0x22] : List UInt8).toByteArray ++ post)
   rw [show (bt b i == 0x22) = true by rw [hbt]; rfl]
-  simp only [if_true]
+  simp only [ite_true]
   have hbaux : b = (pre ++ (['"'].utf8Encode)) ++
       (escapeChars ([] ++ [] ++ s.toList)).utf8Encode ++ (['"'].utf8Encode) ++ post := by
     rw [hb]
-    simp [List.append_assoc, ByteArray.append_assoc]
+    simp [ByteArray.append_assoc]
   have hqsz : (['"'].utf8Encode).size = 1 := by decide
   have hi' : i + 1 = (pre ++ (['"'].utf8Encode)).size +
       (escapeChars ([] ++ [])).utf8Encode.size := by
@@ -311,7 +311,7 @@ theorem strAt_render (s : String) (b pre post : ByteArray) (i fuel : Nat)
     simp [ByteArray.size_append, hqsz, escapeChars]
   have hres := strGo_render_aux b (pre ++ (['"'].utf8Encode)) post [] [] s.toList
     (i + 1) (i + 1) fuel .empty false hbaux rfl (Or.inr rfl)
-    (by simp [String.toUTF8_ofList']) hstart' hi' hfuel
+    (by simp) hstart' hi' hfuel
   rw [hres]
   congr 1
   rw [hbytes]

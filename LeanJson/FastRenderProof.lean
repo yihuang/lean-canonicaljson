@@ -262,11 +262,11 @@ theorem bt_byte_head_of (pre post : ByteArray) (u : UInt8) :
 theorem bt_ascii_at_tail' (ds : List Char) (tail : ByteArray) (hd : IsDecDigits ds)
     (k : Nat) (hk : k < ds.length) :
     bt (ds.utf8Encode ++ tail) k = (ds[k]'hk).val.toUInt8 :=
-  bt_ascii_at_tail ds tail (fun c hc => IsDecDigits.utf8Size_one hd hc) k hk
+  bt_ascii_at_tail ds tail (fun _ hc => IsDecDigits.utf8Size_one hd hc) k hk
 
 theorem bt_ascii_zero' (ds : List Char) (hd : IsDecDigits ds) (hne : ds ≠ []) :
     bt ds.utf8Encode 0 = (ds[0]'(List.length_pos_iff.mpr hne)).val.toUInt8 :=
-  bt_ascii_zero ds (fun c hc => IsDecDigits.utf8Size_one hd hc) (List.length_pos_iff.mpr hne)
+  bt_ascii_zero ds (fun _ hc => IsDecDigits.utf8Size_one hd hc) (List.length_pos_iff.mpr hne)
 
 /-- `frac` without a decimal point, at an arbitrary index. -/
 theorem frac_end_at (b : ByteArray) (i0 : Nat) (neg : Bool) (ip F : Nat)
@@ -275,12 +275,12 @@ theorem frac_end_at (b : ByteArray) (i0 : Nat) (neg : Bool) (ip F : Nat)
       if neg && ip == 0 then none
       else some (Num.int (if neg then -(Int.ofNat ip) else Int.ofNat ip), i0) := by
   obtain ⟨F', rfl⟩ : ∃ F', F = F' + 1 := ⟨F - 1, by omega⟩
-  rw [frac.eq_2, if_neg (by intro h; exact hdot (beq_iff_eq.mp h))]
+  rw [frac.eq_2, ite_eq_right (by intro h; exact hdot (beq_iff_eq.mp h))]
 
 /-- The number reader on a digit run that is followed by a delimiter. -/
 theorem num_digit_end_at (b : ByteArray) (i i0 : Nat) (neg : Bool)
     (ds : List Char) (d : Nat) (rest : List Char) (F : Nat)
-    (hds : ds = Nat.digitChar d :: rest) (hd1 : 1 ≤ d) (hd9 : d ≤ 9)
+    (_hds : ds = Nat.digitChar d :: rest) (hd1 : 1 ≤ d) (hd9 : d ≤ 9)
     (hdig : IsDecDigits ds) (hpos : decDigitsVal ds ≠ 0)
     (hstart : (if (bt b i == 0x2D) = true then i + 1 else i) = i0)
     (hneg : (bt b i == 0x2D) = neg)
@@ -300,13 +300,13 @@ theorem num_digit_end_at (b : ByteArray) (i i0 : Nat) (neg : Bool)
   rw [show F + 2 = (F + 1) + 1 from rfl, num.eq_2]
   dsimp only
   rw [hstart, hneg, hb0]
-  simp only [hne2D, hne30, h31, Bool.false_eq_true, if_true, if_false]
+  simp only [hne30, h31, Bool.false_eq_true, ite_true, ite_false]
   have hgo := digitsGo_at b ds i0 (F + 1) 0 hdig hle hbyte hstop
   rw [hgo]
   dsimp only
   rw [frac_end_at b (i0 + ds.length) neg _ (F + 1) hdot (by omega)]
   rw [hposb]
-  simp only [Bool.and_false, Bool.false_eq_true, if_false, decDigitsVal]
+  simp only [Bool.and_false, Bool.false_eq_true, ite_false, decDigitsVal]
 
 /-! ## The number reader on numbers embedded in a larger document -/
 
@@ -354,9 +354,9 @@ theorem digitsGo_snd_ge (b : ByteArray) (F i acc v j : Nat)
   | succ F ih =>
       rw [digitsGo.eq_2] at h
       by_cases hd : isDigit (bt b i) = true
-      · rw [if_pos hd] at h
+      · rw [ite_eq_left hd] at h
         exact Nat.le_trans (Nat.le_succ i) (ih (i + 1) (acc * 10 + (bt b i - 0x30).toNat) v j h)
-      · rw [if_neg hd] at h
+      · rw [ite_eq_right hd] at h
         simp only [Prod.mk.injEq] at h
         omega
 
@@ -367,24 +367,24 @@ theorem frac_snd_ge (b : ByteArray) (F i : Nat) (neg : Bool) (ip : Nat) (n : Num
   | succ F =>
       rw [frac.eq_2] at h
       by_cases hdot : bt b i = 0x2E
-      · rw [if_pos (beq_iff_eq.mpr hdot)] at h
+      · rw [ite_eq_left (beq_iff_eq.mpr hdot)] at h
         by_cases hd : isDigit (bt b (i + 1)) = true
-        · rw [if_pos hd] at h
+        · rw [ite_eq_left hd] at h
           cases hgo : digitsGo b F (i + 1) 0 with
           | mk fp jj =>
               rw [hgo] at h
               dsimp only at h
               by_cases hmod : (ip * 10 ^ (jj - (i + 1)) + fp) % 10 == 0
-              · rw [if_pos hmod] at h; exact absurd h (by simp)
-              · rw [if_neg hmod] at h
+              · rw [ite_eq_left hmod] at h; exact absurd h (by simp)
+              · rw [ite_eq_right hmod] at h
                 simp only [Option.some.injEq, Prod.mk.injEq] at h
                 have := digitsGo_snd_ge b F (i + 1) 0 fp jj hgo
                 omega
-        · rw [if_neg hd] at h; exact absurd h (by simp)
-      · rw [if_neg (by intro hh; exact hdot (beq_iff_eq.mp hh))] at h
+        · rw [ite_eq_right hd] at h; exact absurd h (by simp)
+      · rw [ite_eq_right (by intro hh; exact hdot (beq_iff_eq.mp hh))] at h
         by_cases h2 : (neg && ip == 0) = true
-        · rw [if_pos h2] at h; exact absurd h (by simp)
-        · rw [if_neg h2] at h
+        · rw [ite_eq_left h2] at h; exact absurd h (by simp)
+        · rw [ite_eq_right h2] at h
           simp only [Option.some.injEq, Prod.mk.injEq] at h
           omega
 
@@ -396,14 +396,14 @@ theorem num_snd_ge (b : ByteArray) (F i : Nat) (n : Num) (j : Nat)
       rw [num.eq_2] at h
       dsimp only at h
       by_cases hdash : (bt b i == 0x2D) = true
-      · rw [if_pos hdash] at h
+      · rw [ite_eq_left hdash] at h
         by_cases h30 : (bt b (i + 1) == 0x30) = true
-        · rw [if_pos h30] at h
+        · rw [ite_eq_left h30] at h
           have := frac_snd_ge b F (i + 1 + 1) (bt b i == 0x2D) 0 n j h
           omega
-        · rw [if_neg h30] at h
+        · rw [ite_eq_right h30] at h
           by_cases hr : (decide (0x31 ≤ bt b (i + 1)) && decide (bt b (i + 1) ≤ 0x39)) = true
-          · rw [if_pos hr] at h
+          · rw [ite_eq_left hr] at h
             cases hgo : digitsGo b F (i + 1) 0 with
             | mk fp jj =>
                 rw [hgo] at h
@@ -411,15 +411,15 @@ theorem num_snd_ge (b : ByteArray) (F i : Nat) (n : Num) (j : Nat)
                 have h1 := frac_snd_ge b F jj (bt b i == 0x2D) fp n j h
                 have h2 := digitsGo_snd_ge b F (i + 1) 0 fp jj hgo
                 omega
-          · rw [if_neg hr] at h; exact absurd h (by simp)
-      · rw [if_neg hdash] at h
+          · rw [ite_eq_right hr] at h; exact absurd h (by simp)
+      · rw [ite_eq_right hdash] at h
         by_cases h30 : (bt b i == 0x30) = true
-        · rw [if_pos h30] at h
+        · rw [ite_eq_left h30] at h
           have := frac_snd_ge b F (i + 1) (bt b i == 0x2D) 0 n j h
           omega
-        · rw [if_neg h30] at h
+        · rw [ite_eq_right h30] at h
           by_cases hr : (decide (0x31 ≤ bt b i) && decide (bt b i ≤ 0x39)) = true
-          · rw [if_pos hr] at h
+          · rw [ite_eq_left hr] at h
             cases hgo : digitsGo b F i 0 with
             | mk fp jj =>
                 rw [hgo] at h
@@ -427,7 +427,7 @@ theorem num_snd_ge (b : ByteArray) (F i : Nat) (n : Num) (j : Nat)
                 have h1 := frac_snd_ge b F jj (bt b i == 0x2D) fp n j h
                 have h2 := digitsGo_snd_ge b F i 0 fp jj hgo
                 omega
-          · rw [if_neg hr] at h; exact absurd h (by simp)
+          · rw [ite_eq_right hr] at h; exact absurd h (by simp)
 
 
 /-! ## The number reader on an embedded number -/
@@ -476,16 +476,16 @@ theorem digitsGo_congr (Y post : ByteArray) (F i acc v j : Nat)
       · have hbe : bt (Y ++ post) i = bt Y i := bt_append_left hi
         rw [hbe]
         by_cases hd : isDigit (bt Y i) = true
-        · rw [if_pos hd] at h1 ⊢
+        · rw [ite_eq_left hd] at h1 ⊢
           have hij' : i + 1 ≤ j := digitsGo_snd_ge Y F (i + 1) (acc * 10 + (bt Y i - 0x30).toNat) v j h1
           exact ih (i + 1) (acc * 10 + (bt Y i - 0x30).toNat) v j h1 hij' hj
-        · rw [if_neg hd] at h1 ⊢
+        · rw [ite_eq_right hd] at h1 ⊢
           exact h1
       · have hie : i = Y.size := by omega
         rw [hie] at h1 ⊢
         rw [bt_end_isDigit Y] at h1
         rw [his]
-        simp only [Bool.false_eq_true, if_false] at h1 ⊢
+        simp only [Bool.false_eq_true, ite_false] at h1 ⊢
         exact h1
 
 theorem frac_congr (Y post : ByteArray) (F i : Nat) (neg : Bool) (ip : Nat)
@@ -502,42 +502,42 @@ theorem frac_congr (Y post : ByteArray) (F i : Nat) (neg : Bool) (ip : Nat)
       · have hbe : bt (Y ++ post) i = bt Y i := bt_append_left hi
         rw [hbe]
         by_cases hdot : bt Y i = 0x2E
-        · rw [if_pos (beq_iff_eq.mpr hdot)] at h1 ⊢
+        · rw [ite_eq_left (beq_iff_eq.mpr hdot)] at h1 ⊢
           rcases Nat.lt_or_ge (i + 1) Y.size with hi2 | hi2
           · have hbe2 : bt (Y ++ post) (i + 1) = bt Y (i + 1) := bt_append_left hi2
             rw [hbe2]
             by_cases hd : isDigit (bt Y (i + 1)) = true
-            · rw [if_pos hd] at h1 ⊢
+            · rw [ite_eq_left hd] at h1 ⊢
               cases hgo : digitsGo Y F (i + 1) 0 with
               | mk fp jj =>
                   rw [hgo] at h1
                   dsimp only at h1
                   by_cases hmod : (ip * 10 ^ (jj - (i + 1)) + fp) % 10 == 0
-                  · rw [if_pos hmod] at h1; exact absurd h1 (by simp)
-                  · rw [if_neg hmod] at h1
+                  · rw [ite_eq_left hmod] at h1; exact absurd h1 (by simp)
+                  · rw [ite_eq_right hmod] at h1
                     simp only [Option.some.injEq, Prod.mk.injEq] at h1
                     have hjj : jj ≤ Y.size := by rw [h1.2]; exact hj
                     have hijj : i + 1 ≤ jj := digitsGo_snd_ge Y F (i + 1) 0 fp jj hgo
                     have hgo2 := digitsGo_congr Y post F (i + 1) 0 fp jj hs.1 hgo hijj hjj
                     rw [hgo2]
                     dsimp only
-                    rw [if_neg hmod]
+                    rw [ite_eq_right hmod]
                     simp only [Option.some.injEq, Prod.mk.injEq]
                     exact h1
-            · rw [if_neg hd] at h1 ⊢
+            · rw [ite_eq_right hd] at h1 ⊢
               exact h1
           · have hie : i + 1 = Y.size := by omega
             rw [hie] at h1 ⊢
             rw [bt_end_isDigit Y] at h1
             rw [hs.1]
-            simp only [Bool.false_eq_true, if_false] at h1 ⊢
+            simp only [Bool.false_eq_true, ite_false] at h1 ⊢
             exact h1
-        · rw [if_neg (by intro hh; exact hdot (beq_iff_eq.mp hh))] at h1 ⊢
+        · rw [ite_eq_right (by intro hh; exact hdot (beq_iff_eq.mp hh))] at h1 ⊢
           exact h1
       · have hie : i = Y.size := by omega
         rw [hie] at h1 ⊢
-        rw [if_neg (by intro hh; exact bt_end_ne_dot' Y (beq_iff_eq.mp hh))] at h1
-        rw [if_neg (by intro hh; exact hs.2.1 (beq_iff_eq.mp hh))]
+        rw [ite_eq_right (by intro hh; exact bt_end_ne_dot' Y (beq_iff_eq.mp hh))] at h1
+        rw [ite_eq_right (by intro hh; exact hs.2.1 (beq_iff_eq.mp hh))]
         exact h1
 
 
@@ -558,18 +558,18 @@ theorem num_congr (Y post : ByteArray) (F i : Nat) (n : Num) (j : Nat)
       · have hi1 : bt Y i = bt (Y ++ post) i := (bt_append_left hi).symm
         rw [hi1] at h1
         by_cases hdash : (bt (Y ++ post) i == 0x2D) = true
-        · rw [if_pos hdash] at h1 ⊢
+        · rw [ite_eq_left hdash] at h1 ⊢
           rcases Nat.lt_or_ge (i + 1) Y.size with hi2 | hi2
           · have hi2' : bt Y (i + 1) = bt (Y ++ post) (i + 1) := (bt_append_left hi2).symm
             rw [hi2'] at h1
             by_cases h30 : (bt (Y ++ post) (i + 1) == 0x30) = true
-            · rw [if_pos h30] at h1 ⊢
+            · rw [ite_eq_left h30] at h1 ⊢
               exact frac_congr Y post F (i + 1 + 1) (bt (Y ++ post) i == 0x2D) 0 n j hs h1
                 (frac_snd_ge Y F (i + 1 + 1) (bt (Y ++ post) i == 0x2D) 0 n j h1) hj
-            · rw [if_neg h30] at h1 ⊢
+            · rw [ite_eq_right h30] at h1 ⊢
               by_cases hr : (decide (0x31 ≤ bt (Y ++ post) (i + 1)) &&
                   decide (bt (Y ++ post) (i + 1) ≤ 0x39)) = true
-              · rw [if_pos hr] at h1 ⊢
+              · rw [ite_eq_left hr] at h1 ⊢
                 cases hgo : digitsGo Y F (i + 1) 0 with
                 | mk fp jj =>
                     rw [hgo] at h1
@@ -583,23 +583,23 @@ theorem num_congr (Y post : ByteArray) (F i : Nat) (n : Num) (j : Nat)
                     dsimp only
                     exact frac_congr Y post F jj (bt (Y ++ post) i == 0x2D) fp n j hs h1
                       (frac_snd_ge Y F jj (bt (Y ++ post) i == 0x2D) fp n j h1) hj
-              · rw [if_neg hr] at h1 ⊢
+              · rw [ite_eq_right hr] at h1 ⊢
                 exact absurd h1 (by simp)
           · have hie : i + 1 = Y.size := by omega
             rw [hie] at h1
             rw [bt_end_beq_30 Y, bt_end_range Y] at h1
-            simp only [Bool.false_eq_true, if_false] at h1
+            simp only [Bool.false_eq_true, ite_false] at h1
             exact absurd h1 (by simp)
-        · rw [if_neg hdash] at h1 ⊢
+        · rw [ite_eq_right hdash] at h1 ⊢
           rw [hi1] at h1
           by_cases h30 : (bt (Y ++ post) i == 0x30) = true
-          · rw [if_pos h30] at h1 ⊢
+          · rw [ite_eq_left h30] at h1 ⊢
             exact frac_congr Y post F (i + 1) (bt (Y ++ post) i == 0x2D) 0 n j hs h1
               (frac_snd_ge Y F (i + 1) (bt (Y ++ post) i == 0x2D) 0 n j h1) hj
-          · rw [if_neg h30] at h1 ⊢
+          · rw [ite_eq_right h30] at h1 ⊢
             by_cases hr : (decide (0x31 ≤ bt (Y ++ post) i) &&
                 decide (bt (Y ++ post) i ≤ 0x39)) = true
-            · rw [if_pos hr] at h1 ⊢
+            · rw [ite_eq_left hr] at h1 ⊢
               cases hgo : digitsGo Y F i 0 with
               | mk fp jj =>
                   rw [hgo] at h1
@@ -613,14 +613,14 @@ theorem num_congr (Y post : ByteArray) (F i : Nat) (n : Num) (j : Nat)
                   dsimp only
                   exact frac_congr Y post F jj (bt (Y ++ post) i == 0x2D) fp n j hs h1
                     (frac_snd_ge Y F jj (bt (Y ++ post) i == 0x2D) fp n j h1) hj
-            · rw [if_neg hr] at h1 ⊢
+            · rw [ite_eq_right hr] at h1 ⊢
               exact absurd h1 (by simp)
       · have hie : i = Y.size := by omega
         subst hie
         rw [bt_end_beq_dash Y] at h1
-        simp only [Bool.false_eq_true, if_false] at h1
+        simp only [Bool.false_eq_true, ite_false] at h1
         rw [bt_end_beq_30 Y, bt_end_range Y] at h1
-        simp only [Bool.false_eq_true, if_false] at h1
+        simp only [Bool.false_eq_true, ite_false] at h1
         exact absurd h1 (by simp)
 
 /-- The number reader on a rendering that is followed by a delimiter. -/
@@ -719,7 +719,7 @@ theorem decMagChars_head_digit (m k : Nat) :
   rw [decDigitChars_eq (NatLit.ofNat m) k]
   simp only [NatLit.chars_ofNat m]
   by_cases hk : k < (Nat.toDigits 10 m).length
-  · rw [if_pos hk]
+  · rw [ite_eq_left hk]
     have hne : (Nat.toDigits 10 m).take ((Nat.toDigits 10 m).length - k) ≠ [] := by
       intro h
       have h0 : ((Nat.toDigits 10 m).take ((Nat.toDigits 10 m).length - k)).length = 0 := by
@@ -731,7 +731,7 @@ theorem decMagChars_head_digit (m k : Nat) :
       List.mem_of_mem_take (by rw [hc]; exact List.mem_cons_self ..)
     exact ⟨c, rest ++ '.' :: (Nat.toDigits 10 m).drop ((Nat.toDigits 10 m).length - k),
       by rw [hc]; rfl, mem_toDigits_bounds hmem⟩
-  · rw [if_neg hk]
+  · rw [ite_eq_right hk]
     exact ⟨'0', _ , rfl, by decide, by decide⟩
 
 theorem Num.chars_head (n : Num) :
@@ -743,9 +743,9 @@ theorem Num.chars_head (n : Num) :
         (c = '-' ∨ 48 ≤ c.toNat ∧ c.toNat ≤ 57)
       rw [intChars_eq]
       by_cases hneg : z < 0
-      · rw [if_pos hneg]
+      · rw [ite_eq_left hneg]
         exact ⟨'-', Nat.toDigits 10 z.natAbs, rfl, Or.inl rfl⟩
-      · rw [if_neg hneg, List.nil_append]
+      · rw [ite_eq_right hneg, List.nil_append]
         obtain ⟨c, rest, hc, h1, h2⟩ := toDigits_head_digit z.natAbs
         exact ⟨c, rest, hc, Or.inr ⟨h1, h2⟩⟩
   | dec m k =>
@@ -935,7 +935,7 @@ theorem ValOk_null : ValOk .null := by
   rw [show fuel + 1 = Nat.succ fuel from rfl, val.eq_2]
   try dsimp only
   rw [e0, e1, e2, e3]
-  simp only [Bool.and_true, Bool.true_and, Bool.false_eq_true, if_true, if_false]
+  simp only [Bool.and_true, ite_true]
   rw [size_rb_null]
 
 theorem ValOk_true : ValOk (.bool true) := by
@@ -970,7 +970,7 @@ theorem ValOk_true : ValOk (.bool true) := by
   rw [show fuel + 1 = Nat.succ fuel from rfl, val.eq_2]
   try dsimp only
   rw [e0, e1, f1, f2, f3]
-  simp only [Bool.and_true, Bool.true_and, Bool.false_eq_true, if_true, if_false]
+  simp only [Bool.and_true, Bool.false_eq_true, ite_true, ite_false]
   rw [size_rb_true]
 
 theorem ValOk_false : ValOk (.bool false) := by
@@ -1015,7 +1015,7 @@ theorem ValOk_false : ValOk (.bool false) := by
   rw [show fuel + 1 = Nat.succ fuel from rfl, val.eq_2]
   try dsimp only
   rw [e0, e1, e2, f1, f2, f3, f4]
-  simp only [Bool.and_true, Bool.true_and, Bool.false_eq_true, if_true, if_false]
+  simp only [Bool.and_true, Bool.false_eq_true, ite_true, ite_false]
   rw [size_rb_false]
 
 theorem ValOk_num (n : Num) (hn : n.WF) : ValOk (.num n) := by
@@ -1046,7 +1046,7 @@ theorem ValOk_num (n : Num) (hn : n.WF) : ValOk (.num n) := by
   have hfe : fuel - (n.chars.length + 2) + n.chars.length + 2 = fuel := by omega
   rw [hfe] at hnum
   rw [f1, f2, f3, f4, f5, f6, hhead]
-  simp only [Bool.false_eq_true, if_true, if_false]
+  simp only [Bool.false_eq_true, ite_true, ite_false]
   rw [show num b fuel i = some (n, pre.size + n.chars.utf8Encode.size) from by
     rw [hb, hi]; exact hnum]
   dsimp only
@@ -1072,7 +1072,7 @@ theorem ValOk_str (s : JStr) : ValOk (.str s) := by
   have hstr := strAt_render s b pre post i (fuel - 1) hb hi hsz
   have hfe : fuel = (fuel - 1) + 1 := (Nat.sub_add_cancel (by omega)).symm
   rw [f1, f2, f3, h22t]
-  simp only [Bool.false_eq_true, if_true, if_false]
+  simp only [Bool.false_eq_true, ite_true, ite_false]
   rw [hfe, hstr]
 
 /-! ## The array loop -/
@@ -1099,7 +1099,7 @@ theorem ElemsOk_nil : ElemsOk [] := by
   rw [show (([].isEmpty : Bool) && (bt b pre.size == 0x5D)) = true from by
     rw [show (bt b pre.size == 0x5D) = true from by rw [hbt]; rfl]
     rfl]
-  simp only [if_true, elems_nil_utf8]
+  simp only [ite_true, elems_nil_utf8]
   simp
 
 theorem ElemsOk_cons (x : Json) (xs : List Json) (ihx : ValOk x) (ihxs : ElemsOk xs) :
@@ -1125,7 +1125,7 @@ theorem ElemsOk_cons (x : Json) (xs : List Json) (ihx : ValOk x) (ihxs : ElemsOk
               intro hh; exact hne (beq_iff_eq.mp hh)]
             rfl
         | cons y ys => rfl
-      rw [if_neg (by rw [hempty]; exact Bool.false_ne_true)]
+      rw [ite_eq_right (by rw [hempty]; exact Bool.false_ne_true)]
       have hsfuel : valFuel x ≤ fuel' - 1 := by
         have h := hfuel
         rw [elemsFuelB_eq, elems_singleton_utf8, size_chars_renderBytes x] at h
@@ -1146,7 +1146,7 @@ theorem ElemsOk_cons (x : Json) (xs : List Json) (ihx : ValOk x) (ihxs : ElemsOk
         rw [hb2, bt_after_body]
         exact bt_singleton2 0x5D post
       rw [show (bt b (pre.size + (renderBytes x).size) == 0x5D) = true from by rw [hbt]; rfl]
-      simp only [if_true]
+      simp only [ite_true]
       rw [List.reverse_cons]
       congr 1
       rw [elems_singleton_utf8, renderBytes_chars]
@@ -1166,7 +1166,7 @@ theorem ElemsOk_cons (x : Json) (xs : List Json) (ihx : ValOk x) (ihxs : ElemsOk
               intro hh; exact hne (beq_iff_eq.mp hh)]
             rfl
         | cons y' ys' => rfl
-      rw [if_neg (by rw [hempty]; exact Bool.false_ne_true)]
+      rw [ite_eq_right (by rw [hempty]; exact Bool.false_ne_true)]
       have hsfuel : valFuel x ≤ fuel' - 1 := by
         have h := hfuel
         rw [elemsFuelB_eq, size_elems_cons] at h
@@ -1190,9 +1190,9 @@ theorem ElemsOk_cons (x : Json) (xs : List Json) (ihx : ValOk x) (ihxs : ElemsOk
       have hf5 : (bt b (pre.size + (renderBytes x).size) == 0x5D) = false := by
         rw [hbt]; decide
       rw [hf5]
-      simp only [Bool.false_eq_true, if_false]
+      simp only [Bool.false_eq_true, ite_false]
       rw [show (bt b (pre.size + (renderBytes x).size) == 0x2C) = true from by rw [hbt]; rfl]
-      simp only [if_true]
+      simp only [ite_true]
       have hb3 : b = ((pre ++ renderBytes x ++ ([0x2C] : List UInt8).toByteArray) ++
           (elemsChars (y :: ys)).utf8Encode ++ ([0x5D] : List UInt8).toByteArray) ++ post := by
         rw [hb2]
@@ -1289,7 +1289,7 @@ theorem ValOk_arr (xs : List Json) (ih : ElemsOk xs) : ValOk (.arr xs) := by
   rw [show i + 1 = (pre ++ ([0x5B] : List UInt8).toByteArray).size from by
     rw [hi, ByteArray.size_append]; simp]
   rw [f1, f2, f3, f4, h5Bt]
-  simp only [Bool.false_eq_true, if_true, if_false]
+  simp only [Bool.false_eq_true, ite_true, ite_false]
   rw [harr]
   dsimp only
   rw [show (pre ++ ([0x5B] : List UInt8).toByteArray).size +
@@ -1317,7 +1317,7 @@ theorem MembersOk_nil : MembersOk [] := by
   rw [show (([].isEmpty : Bool) && (bt b pre.size == 0x7D)) = true from by
     rw [show (bt b pre.size == 0x7D) = true from by rw [hbt]; rfl]
     rfl]
-  simp only [if_true, members_nil_utf8]
+  simp only [ite_true, members_nil_utf8]
   simp
 
 
@@ -1339,7 +1339,7 @@ theorem bytes_pos_of_append (A B : ByteArray) (h : 0 < (A ++ B).size) : 0 < A.si
   omega
 
 /-- The byte after a first chunk `X` is the single byte `u`. -/
-theorem bt_chunk2 (pre : ByteArray) (X : ByteArray) (u : UInt8) (Y : ByteArray) (hX : 0 < X.size) :
+theorem bt_chunk2 (pre : ByteArray) (X : ByteArray) (u : UInt8) (Y : ByteArray) (_hX : 0 < X.size) :
     bt (pre ++ (X ++ ([u].toByteArray ++ Y))) (pre.size + X.size) = u := by
   rw [bt_preG pre (X ++ ([u].toByteArray ++ Y)) X.size]
   rw [bt_after X ([u].toByteArray ++ Y)]
@@ -1347,7 +1347,7 @@ theorem bt_chunk2 (pre : ByteArray) (X : ByteArray) (u : UInt8) (Y : ByteArray) 
 
 /-- The byte after `X` and `Y` (with single separator bytes) is `u2`. -/
 theorem bt_chunk3 (pre : ByteArray) (X : ByteArray) (u1 : UInt8) (Y : ByteArray) (u2 : UInt8)
-    (Z : ByteArray) (hX : 0 < X.size) :
+    (Z : ByteArray) (_hX : 0 < X.size) :
     bt (pre ++ (X ++ ([u1].toByteArray ++ (Y ++ ([u2].toByteArray ++ Z)))))
       (pre.size + X.size + 1 + Y.size) = u2 := by
   rw [show pre.size + X.size + 1 + Y.size = pre.size + (X.size + 1 + Y.size) from by omega]
@@ -1390,7 +1390,7 @@ theorem MembersOk_cons (m : KV) (ms : List KV) (ihm : ValOk m.value) (ihms : Mem
           intro hh; exact hne (beq_iff_eq.mp hh)]
         rfl
     | cons y ys => rfl
-  rw [if_neg (by rw [hempty]; exact Bool.false_ne_true)]
+  rw [ite_eq_right (by rw [hempty]; exact Bool.false_ne_true)]
   cases ms with
   | nil =>
       have hfuel1 : 2 * ((renderBytes (.str k)).size + 1 + (renderBytes v).size) + 8 ≤ fuel' + 1 := by
@@ -1421,7 +1421,7 @@ theorem MembersOk_cons (m : KV) (ms : List KV) (ihm : ValOk m.value) (ihms : Mem
           (renderBytes v ++ (([0x7D] : List UInt8).toByteArray ++ post)) hkpos
       rw [show (bt b (pre.size + (renderBytes (.str k)).size) == 0x3A) = true from by
         rw [hcolon]; rfl]
-      simp only [if_true]
+      simp only [ite_true]
       have hbV : b = (((pre ++ renderBytes (.str k)) ++ ([0x3A] : List UInt8).toByteArray) ++
           renderBytes v) ++ (([0x7D] : List UInt8).toByteArray ++ post) := by
         rw [hkvS]; simp only [ByteArray.append_assoc]
@@ -1442,7 +1442,7 @@ theorem MembersOk_cons (m : KV) (ms : List KV) (ihm : ValOk m.value) (ihms : Mem
         exact bt_chunk3 pre (renderBytes (.str k)) 0x3A (renderBytes v) 0x7D post hkpos
       rw [show (bt b ((pre ++ renderBytes (.str k) ++ ([0x3A] : List UInt8).toByteArray).size +
         (renderBytes v).size) == 0x7D) = true from by rw [hbrace]; rfl]
-      simp only [if_true]
+      simp only [ite_true]
       rw [show ((KV.mk k v :: acc).reverse) = acc.reverse ++ [KV.mk k v] from List.reverse_cons]
       congr 1
       rw [members_singleton_utf8, size_kv_chars]
@@ -1485,7 +1485,7 @@ theorem MembersOk_cons (m : KV) (ms : List KV) (ihm : ValOk m.value) (ihms : Mem
             ((membersChars (n :: ns)).utf8Encode ++ (([0x7D] : List UInt8).toByteArray ++ post)))) hkpos
       rw [show (bt b (pre.size + (renderBytes (.str k)).size) == 0x3A) = true from by
         rw [hcolon]; rfl]
-      simp only [if_true]
+      simp only [ite_true]
       have hbV : b = (((pre ++ renderBytes (.str k)) ++ ([0x3A] : List UInt8).toByteArray) ++
           renderBytes v) ++ (([0x2C] : List UInt8).toByteArray ++
             ((membersChars (n :: ns)).utf8Encode ++ (([0x7D] : List UInt8).toByteArray ++ post))) := by
@@ -1510,10 +1510,10 @@ theorem MembersOk_cons (m : KV) (ms : List KV) (ihm : ValOk m.value) (ihms : Mem
           (renderBytes v).size) == 0x7D) = false := by
         rw [hcomma]; decide
       rw [hf7]
-      simp only [Bool.false_eq_true, if_false]
+      simp only [Bool.false_eq_true, ite_false]
       rw [show (bt b ((pre ++ renderBytes (.str k) ++ ([0x3A] : List UInt8).toByteArray).size +
         (renderBytes v).size) == 0x2C) = true from by rw [hcomma]; rfl]
-      simp only [if_true]
+      simp only [ite_true]
       have hbR : b = ((((pre ++ renderBytes (.str k)) ++ ([0x3A] : List UInt8).toByteArray) ++
           renderBytes v ++ ([0x2C] : List UInt8).toByteArray) ++
           (membersChars (n :: ns)).utf8Encode ++ ([0x7D] : List UInt8).toByteArray) ++ post := by
@@ -1570,7 +1570,7 @@ theorem ValOk_obj (kvs : List KV) (ih : MembersOk kvs) : ValOk (.obj kvs) := by
   rw [show i + 1 = (pre ++ ([0x7B] : List UInt8).toByteArray).size from by
     rw [hi, ByteArray.size_append]; simp]
   rw [f1, f2, f3, f4, f5, h7Bt]
-  simp only [Bool.false_eq_true, if_true, if_false]
+  simp only [Bool.false_eq_true, ite_true, ite_false]
   rw [hobj]
   dsimp only
   rw [show (pre ++ ([0x7B] : List UInt8).toByteArray).size +
