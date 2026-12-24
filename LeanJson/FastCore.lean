@@ -223,8 +223,9 @@ mutual
     | .mk k v => into ((escInto (acc.push '"') k).push '"' |>.push ':') v
 end
 
-/-- Canonical rendering, built in place. -/
-def render (j : Json) : String := into "" j
+/-- Canonical rendering, built in place.  The empty builder is marked linear
+so every `push` mutates it instead of copying. -/
+def render (j : Json) : String := into "".markLinear j
 
 /-- Canonical rendering as UTF-8 bytes. -/
 def renderBytes (j : Json) : ByteArray := (render j).toUTF8
@@ -330,8 +331,8 @@ mutual
         simp [String.toList_push]
 end
 theorem render_eq (j : Json) : render j = j.render := by
-  rw [← String.toList_inj, render, Json.render, into_eq, String.toList_empty,
-    String.toList_ofList, List.nil_append]
+  rw [← String.toList_inj]
+  simp [render, Json.render, into_eq, String.markLinear_eq]
 
 theorem renderBytes_eq (j : Json) : renderBytes j = Json.renderBytes j := by
   rw [renderBytes, render_eq]
@@ -398,7 +399,9 @@ mutual
           | some s => some (s, i + 1)
           | none => none
         else if c == 0x5C then
-          let acc := if saw then acc ++ b.extract start i else b.extract start i
+          let acc :=
+            if saw then acc ++ b.extract start i
+            else (b.extract start i).markLinear
           let e := bt b (i + 1)
           if e == 0x62 then strGo b fuel (i + 2) (i + 2) (acc.push 0x08) true
           else if e == 0x74 then strGo b fuel (i + 2) (i + 2) (acc.push 0x09) true

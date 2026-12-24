@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Lean toolchain and build artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.elan
+            .lake
+          key: ${{ runner.os }}-lean-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+
+      - name: Install elan
+        run: |
+          curl https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -sSf \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Build library, proofs and compile-time tests
+        run: lake build
+
+      - name: Build CLI and benchmark
+        run: lake build canonicaljson bench
+
+      - name: Differential fuzz tests
+        run: python3 test/fuzz.py 300 1
+
+      - name: Check in-place buffers stay linear (no copies)
+        run: LEAN_ABORT_ON_NONLINEAR=1 ./.lake/build/bin/bench
+
+      - name: CLI smoke test
+        run: |
+          out="$(./.lake/build/bin/canonicaljson '{"b":1,"a":[1.0,-0]}')"
+          test "$out" = '{"a":[1,0],"b":1}'
